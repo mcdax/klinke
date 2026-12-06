@@ -1,0 +1,688 @@
+//! The HTTP stream Sonos pulls from, and the fan-out that feeds each connection.
+//!
+//! Sonos is particular about this response. It wants HTTP/1.0 with no chunked
+//! encoding, ICY headers only for compressed audio, DLNA streaming headers and
+//! a WAV header at the start of every PCM connection, and range probes on WAV
+//! turned away. These rules come from the Windows RoomRelay app.
+
+use std::collections::HashMap;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use log::{debug, info, warn};
+
+use crate::audio::trim::{TrimPlan, Trimmer};
+use crate::format::{CHANNELS, Encoding, Format, PCM_FRAME_BYTES};
+use crate::sonos;
+
+pub type Chunk = Arc<[u8]>;
+
+/// Queue depth per listener, in encoder chunks (one capture block of WAV or
+/// one 21 ms AAC frame each).
+pub const LISTENER_QUEUE: usize = 1024;
+
+const MAX_REQUEST_HEAD: usize = 8 * 1024;
+const MAX_WRITE_BATCH: usize = 64 * 1024;
+
+/// Hands every encoded chunk to every connected listener.
+///
+/// Each listener has a bounded queue. One that stops reading is dropped
+/// rather than allowed to hold audio for ever; Sonos reconnects on its own.
+/// Chunks are never skipped for a listener that stays, because a gap in PCM
+/// is audible corruption.
+pub struct Broadcast {
+    subscribers: Mutex<Vec<SyncSender<Chunk>>>,
+    capacity: usize,
+    created: Instant,
+    /// When a chunk last carried sound rather than silence: milliseconds
+    /// after `created`, plus one; zero while there has been none.
+    last_sound: AtomicU64,
+}
+
+impl Broadcast {
+    pub fn new(capacity: usize) -> Arc<Self> {
+        Arc::new(Broadcast {
+            subscribers: Mutex::new(Vec::new()),
+            capacity,
+            created: Instant::now(),
+            last_sound: AtomicU64::new(0),
+        })
+    }
+
+    /// Notes that what is being published right now is sound, not silence.
+    pub fn heard_sound(&self) {
+        self.last_sound.store(self.created.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    }
+
+    /// When sound was last published, if ever.
+    pub fn last_sound(&self) -> Option<Instant> {
+        match self.last_sound.load(Ordering::Relaxed) {
+            0 => None,
+            ms => Some(self.created + Duration::from_millis(ms - 1)),
+        }
+    }
+
+    pub fn subscribe(&self) -> Receiver<Chunk> {
+        let (tx, rx) = sync_channel(self.capacity);
+        self.lock().push(tx);
+        rx
+    }
+
+    /// Delivers a chunk. Listeners that have gone away (their receiver was
+    /// dropped) are forgotten here as well.
+    pub fn publish(&self, chunk: Chunk) {
+        self.lock().retain(|tx| match tx.try_send(Arc::clone(&chunk)) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                warn!("Dropping a listener that stopped reading; it has to reconnect");
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        });
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<SyncSender<Chunk>>> {
+        self.subscribers.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// One stream the server offers, at its own random path.
+struct Stream {
+    encoding: Encoding,
+    /// How much of each speaker's start-up buffer to skip.
+    trim: TrimPlan,
+    broadcast: Arc<Broadcast>,
+    clients: AtomicUsize,
+    /// Set when the stream is removed; its connections then end.
+    closed: AtomicBool,
+}
+
+struct Shared {
+    streams: Mutex<HashMap<String, Arc<Stream>>>,
+    stop: AtomicBool,
+}
+
+impl Shared {
+    fn stream(&self, path: &str) -> Option<Arc<Stream>> {
+        self.streams.lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned()
+    }
+}
+
+/// An HTTP server offering any number of streams on one port, so a single
+/// firewall rule covers every room.
+pub struct StreamServer {
+    local_addr: SocketAddr,
+    shared: Arc<Shared>,
+    accept_thread: Option<JoinHandle<()>>,
+}
+
+impl StreamServer {
+    pub fn start(bind: IpAddr, port: u16) -> Result<Self> {
+        let listener = bind_listener(bind, port)?;
+        let local_addr = listener.local_addr()?;
+        listener.set_nonblocking(true)?;
+        let shared = Arc::new(Shared {
+            streams: Mutex::new(HashMap::new()),
+            stop: AtomicBool::new(false),
+        });
+        let accept_shared = Arc::clone(&shared);
+        let accept_thread = thread::Builder::new()
+            .name("http-accept".into())
+            .spawn(move || accept_loop(&listener, &accept_shared))
+            .context("could not start the stream server")?;
+        info!("Stream server listening on {local_addr}");
+        Ok(StreamServer {
+            local_addr,
+            shared,
+            accept_thread: Some(accept_thread),
+        })
+    }
+
+    /// Offers a stream and returns its path. The path is random, so other
+    /// machines on the network cannot guess the URL and listen in.
+    pub fn add_stream(&self, encoding: Encoding, trim: TrimPlan, broadcast: Arc<Broadcast>) -> String {
+        let path = format!("/stream/{}{}", random_token(), encoding.format.extension());
+        let stream = Arc::new(Stream {
+            encoding,
+            trim,
+            broadcast,
+            clients: AtomicUsize::new(0),
+            closed: AtomicBool::new(false),
+        });
+        self.shared.streams.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone(), stream);
+        path
+    }
+
+    /// Stops offering a stream and ends its connections.
+    pub fn remove_stream(&self, path: &str) {
+        if let Some(stream) = self.shared.streams.lock().unwrap_or_else(|e| e.into_inner()).remove(path) {
+            stream.closed.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn url(&self, path: &str, host_ip: IpAddr) -> String {
+        format!("http://{}:{}{}", sonos::host(host_ip), self.local_addr.port(), path)
+    }
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    pub fn client_count(&self, path: &str) -> usize {
+        self.shared.stream(path).map_or(0, |s| s.clients.load(Ordering::SeqCst))
+    }
+
+    pub fn shutdown(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.accept_thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for StreamServer {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn bind_listener(bind: IpAddr, port: u16) -> Result<TcpListener> {
+    match TcpListener::bind((bind, port)) {
+        Ok(listener) => Ok(listener),
+        Err(e) if e.kind() == ErrorKind::AddrInUse && port != 0 => {
+            warn!("Port {port} is in use; using a free port instead");
+            TcpListener::bind((bind, 0)).context("could not open a port for the stream")
+        }
+        Err(e) => Err(e).with_context(|| format!("could not listen on {bind}:{port}")),
+    }
+}
+
+fn accept_loop(listener: &TcpListener, shared: &Arc<Shared>) {
+    while !shared.stop.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                let shared = Arc::clone(shared);
+                let spawned = thread::Builder::new().name("http-client".into()).spawn(move || {
+                    if let Err(e) = handle_connection(stream, peer, &shared) {
+                        debug!("Connection from {peer} ended: {e}");
+                    }
+                });
+                if let Err(e) = spawned {
+                    warn!("Could not serve {peer}: {e}");
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(50)),
+            Err(e) => {
+                warn!("Accepting a connection failed: {e}");
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Request {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+fn parse_request(head: &str) -> Option<Request> {
+    let mut lines = head.lines();
+    let mut request_line = lines.next()?.split_whitespace();
+    let method = request_line.next()?.to_string();
+    let path = request_line.next()?.to_string();
+    let headers = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.trim().to_string(), v.trim().to_string()))
+        .collect();
+    Some(Request { method, path, headers })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Reply {
+    Status(&'static str),
+    Stream { head_only: bool },
+}
+
+/// Decides the answer; `format` is the format of the stream at the requested
+/// path, if there is one.
+fn route(request: &Request, format: Option<Format>) -> Reply {
+    if request.method != "GET" && request.method != "HEAD" {
+        return Reply::Status("405 Method Not Allowed");
+    }
+    let Some(format) = format else {
+        return Reply::Status("404 Not Found");
+    };
+    // Sonos probes WAV URLs with byte ranges as if they were files. This is a
+    // live stream, so turn the probe away instead of starting a listener that
+    // will never read it properly; Sonos then connects without a range.
+    if format.is_pcm() && request.header("Range").is_some() {
+        return Reply::Status("416 Range Not Satisfiable");
+    }
+    Reply::Stream {
+        head_only: request.method == "HEAD",
+    }
+}
+
+fn status_response(status: &str) -> String {
+    let extra = if status.starts_with("416") {
+        "Accept-Ranges: none\r\nContent-Range: bytes */*\r\n"
+    } else {
+        ""
+    };
+    format!("HTTP/1.0 {status}\r\nConnection: close\r\nContent-Length: 0\r\n{extra}\r\n")
+}
+
+fn stream_response(format: Format) -> String {
+    let mut head = format!(
+        "HTTP/1.0 200 OK\r\n\
+         Content-Type: {}\r\n\
+         Connection: close\r\n\
+         Cache-Control: no-cache, no-store\r\n\
+         Accept-Ranges: none\r\n",
+        format.content_type()
+    );
+    if format.is_pcm() {
+        head.push_str(
+            "transferMode.dlna.org: Streaming\r\n\
+             contentFeatures.dlna.org: DLNA.ORG_PN=WAV;DLNA.ORG_OP=00;DLNA.ORG_CI=0;\
+             DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n",
+        );
+    } else {
+        // ICY headers on PCM push Sonos into its MP3 radio decoder, so only
+        // compressed streams get them.
+        head.push_str("icy-name: Klinke\r\nicy-pub: 0\r\n");
+    }
+    head.push_str("\r\n");
+    head
+}
+
+/// A WAV header for an endless 16-bit stereo stream. The size fields hold the
+/// 0xFFFFFFFF "unknown length" value.
+pub fn wav_header(sample_rate: u32) -> [u8; 44] {
+    let bits: u16 = 16;
+    let block_align = PCM_FRAME_BYTES as u16;
+    let byte_rate = sample_rate * u32::from(block_align);
+    let mut h = [0u8; 44];
+    h[0..4].copy_from_slice(b"RIFF");
+    h[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    h[8..12].copy_from_slice(b"WAVE");
+    h[12..16].copy_from_slice(b"fmt ");
+    h[16..20].copy_from_slice(&16u32.to_le_bytes());
+    h[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+    h[22..24].copy_from_slice(&CHANNELS.to_le_bytes());
+    h[24..28].copy_from_slice(&sample_rate.to_le_bytes());
+    h[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    h[32..34].copy_from_slice(&block_align.to_le_bytes());
+    h[34..36].copy_from_slice(&bits.to_le_bytes());
+    h[36..40].copy_from_slice(b"data");
+    h[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+    h
+}
+
+fn read_request_head(stream: &mut impl Read) -> io::Result<String> {
+    let mut head = Vec::with_capacity(1024);
+    let mut buf = [0u8; 1024];
+    loop {
+        let n = stream.read(&mut buf)?;
+        if n == 0 {
+            return Err(io::Error::new(ErrorKind::UnexpectedEof, "connection closed before the request"));
+        }
+        head.extend_from_slice(&buf[..n]);
+        let end = find(&head, b"\r\n\r\n").or_else(|| find(&head, b"\n\n"));
+        if let Some(end) = end {
+            head.truncate(end);
+            return Ok(String::from_utf8_lossy(&head).into_owned());
+        }
+        if head.len() > MAX_REQUEST_HEAD {
+            return Err(io::Error::new(ErrorKind::InvalidData, "request header too large"));
+        }
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+struct ClientGuard<'a>(&'a AtomicUsize);
+
+impl<'a> ClientGuard<'a> {
+    fn new(counter: &'a AtomicUsize) -> Self {
+        counter.fetch_add(1, Ordering::SeqCst);
+        ClientGuard(counter)
+    }
+}
+
+impl Drop for ClientGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_nodelay(true)?;
+    // A client that never sends its request does not get to hold a thread.
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+
+    let head = read_request_head(&mut stream)?;
+    let Some(request) = parse_request(&head) else {
+        return stream.write_all(status_response("400 Bad Request").as_bytes());
+    };
+    debug!("{peer}: {} {}", request.method, request.path);
+    for (name, value) in &request.headers {
+        debug!("{peer}:   {name}: {value}");
+    }
+
+    let path = request.path.split('?').next().unwrap_or_default();
+    let offered = shared.stream(path);
+    match route(&request, offered.as_ref().map(|s| s.encoding.format)) {
+        Reply::Status(status) => {
+            debug!("{peer}: answered {status}");
+            stream.write_all(status_response(status).as_bytes())
+        }
+        Reply::Stream { head_only } => {
+            let Some(offered) = offered else { return Ok(()) };
+            let format = offered.encoding.format;
+            stream.write_all(stream_response(format).as_bytes())?;
+            if head_only {
+                return Ok(());
+            }
+            let receiver = offered.broadcast.subscribe();
+            // Every PCM connection starts with its own header, so a speaker
+            // that reconnects mid-stream still gets a valid WAV file.
+            if format.is_pcm() {
+                stream.write_all(&wav_header(offered.encoding.sample_rate))?;
+            }
+            let _client = ClientGuard::new(&offered.clients);
+            info!("Speaker connected from {peer}");
+            let started = Instant::now();
+            let mut trimmer = Trimmer::new(offered.encoding, offered.trim, started);
+            let mut sent = 0u64;
+            let stop = [&shared.stop, &offered.closed];
+            let result = forward(&mut stream, &receiver, &stop, &mut trimmer, peer, &mut sent);
+            let seconds = started.elapsed().as_secs_f64();
+            let kbps = if seconds > 0.0 { sent as f64 * 8.0 / 1000.0 / seconds } else { 0.0 };
+            info!("Speaker {peer} disconnected after {seconds:.0} s ({kbps:.0} kbit/s)");
+            result
+        }
+    }
+}
+
+fn forward(
+    stream: &mut TcpStream,
+    receiver: &Receiver<Chunk>,
+    stop: &[&AtomicBool],
+    trimmer: &mut Trimmer,
+    peer: SocketAddr,
+    sent: &mut u64,
+) -> io::Result<()> {
+    let mut batch = Vec::with_capacity(MAX_WRITE_BATCH);
+    while !stop.iter().any(|s| s.load(Ordering::SeqCst)) {
+        match receiver.recv_timeout(Duration::from_millis(500)) {
+            Ok(chunk) => {
+                let was_trimming = !trimmer.is_done();
+                let now = Instant::now();
+                batch.clear();
+                trimmer.process(&chunk, now, &mut batch);
+                // Write whatever else is already queued in the same call.
+                while batch.len() < MAX_WRITE_BATCH {
+                    match receiver.try_recv() {
+                        Ok(more) => trimmer.process(&more, now, &mut batch),
+                        Err(_) => break,
+                    }
+                }
+                if was_trimming && trimmer.is_done() {
+                    info!("Skipped {} ms of {peer}'s start-up buffer", trimmer.skipped().as_millis());
+                }
+                if batch.is_empty() {
+                    continue;
+                }
+                stream.write_all(&batch)?;
+                *sent += batch.len() as u64;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    Ok(())
+}
+
+fn random_token() -> String {
+    let mut bytes = [0u8; 8];
+    let random = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
+    if random.is_err() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+        bytes = ((nanos as u64) ^ u64::from(std::process::id()).rotate_left(32)).to_le_bytes();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    fn request(method: &str, path: &str, headers: &[(&str, &str)]) -> Request {
+        Request {
+            method: method.into(),
+            path: path.into(),
+            headers: headers.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
+        }
+    }
+
+    #[test]
+    fn parses_a_request_head() {
+        let parsed = parse_request("GET /stream/x.aac HTTP/1.1\r\nHost: a\r\nIcy-MetaData: 1").unwrap();
+        assert_eq!(parsed.method, "GET");
+        assert_eq!(parsed.path, "/stream/x.aac");
+        assert_eq!(parsed.header("icy-metadata"), Some("1"));
+    }
+
+    #[test]
+    fn routes_requests() {
+        let wav = Some(Format::Wav);
+        let path = "/stream/abc.wav";
+        assert_eq!(route(&request("GET", "/other", &[]), None), Reply::Status("404 Not Found"));
+        assert_eq!(route(&request("POST", path, &[]), wav), Reply::Status("405 Method Not Allowed"));
+        assert_eq!(
+            route(&request("GET", path, &[("Range", "bytes=0-")]), wav),
+            Reply::Status("416 Range Not Satisfiable")
+        );
+        assert_eq!(route(&request("GET", path, &[]), wav), Reply::Stream { head_only: false });
+        assert_eq!(route(&request("HEAD", path, &[]), wav), Reply::Stream { head_only: true });
+        assert_eq!(
+            route(&request("GET", "/stream/abc.aac", &[("Range", "bytes=0-")]), Some(Format::Aac)),
+            Reply::Stream { head_only: false },
+            "ranges are ignored on compressed streams"
+        );
+    }
+
+    #[test]
+    fn headers_depend_on_the_format() {
+        let aac = stream_response(Format::Aac);
+        assert!(aac.starts_with("HTTP/1.0 200 OK\r\n"));
+        assert!(aac.contains("Content-Type: audio/aac\r\n"));
+        assert!(aac.contains("icy-name:"));
+        assert!(!aac.contains("Transfer-Encoding"));
+
+        let wav = stream_response(Format::Wav);
+        assert!(wav.contains("Content-Type: audio/wav\r\n"));
+        assert!(wav.contains("transferMode.dlna.org: Streaming\r\n"));
+        assert!(!wav.contains("icy-"));
+    }
+
+    #[test]
+    fn wav_header_describes_stereo_16_bit_at_the_given_rate() {
+        let cd = wav_header(44_100);
+        assert_eq!(u32::from_le_bytes([cd[24], cd[25], cd[26], cd[27]]), 44_100);
+        assert_eq!(u32::from_le_bytes([cd[28], cd[29], cd[30], cd[31]]), 176_400);
+        let h = wav_header(48_000);
+        assert_eq!(&h[0..4], b"RIFF");
+        assert_eq!(&h[8..16], b"WAVEfmt ");
+        assert_eq!(u16::from_le_bytes([h[22], h[23]]), 2);
+        assert_eq!(u32::from_le_bytes([h[24], h[25], h[26], h[27]]), 48_000);
+        assert_eq!(u32::from_le_bytes([h[28], h[29], h[30], h[31]]), 192_000);
+        assert_eq!(&h[36..40], b"data");
+        assert_eq!(&h[40..44], &[0xFF; 4]);
+    }
+
+    #[test]
+    fn tokens_are_random_hex() {
+        let (a, b) = (random_token(), random_token());
+        assert_eq!(a.len(), 16);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn the_broadcast_remembers_when_it_last_carried_sound() {
+        let broadcast = Broadcast::new(2);
+        assert_eq!(broadcast.last_sound(), None);
+        let before = Instant::now();
+        broadcast.heard_sound();
+        let heard = broadcast.last_sound().unwrap();
+        assert!(heard + Duration::from_millis(2) >= before && heard <= Instant::now(), "to the millisecond");
+    }
+
+    #[test]
+    fn slow_listeners_are_dropped_and_gone_ones_forgotten() {
+        let broadcast = Broadcast::new(2);
+        let slow = broadcast.subscribe();
+        let gone = broadcast.subscribe();
+        drop(gone);
+        let chunk: Chunk = Arc::from(&b"x"[..]);
+        broadcast.publish(Arc::clone(&chunk));
+        assert_eq!(broadcast.lock().len(), 1, "the dropped receiver is forgotten");
+        broadcast.publish(Arc::clone(&chunk));
+        broadcast.publish(chunk); // queue full
+        assert_eq!(broadcast.lock().len(), 0);
+        assert_eq!(slow.iter().count(), 2, "what was queued is still delivered");
+    }
+
+    fn start(format: Format) -> (StreamServer, String, Arc<Broadcast>) {
+        let broadcast = Broadcast::new(64);
+        let server = StreamServer::start(IpAddr::V4(Ipv4Addr::LOCALHOST), 0).unwrap();
+        let path = server.add_stream(Encoding::of(format), TrimPlan::NONE, Arc::clone(&broadcast));
+        (server, path, broadcast)
+    }
+
+    fn get(server: &StreamServer, method: &str, path: &str, extra: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(server.local_addr()).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(stream, "{method} {path} HTTP/1.1\r\nHost: test\r\n{extra}\r\n").unwrap();
+        stream
+    }
+
+    fn read_head(stream: &mut TcpStream) -> String {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        String::from_utf8(head).unwrap()
+    }
+
+    #[test]
+    fn unknown_paths_get_404() {
+        let (server, _path, _broadcast) = start(Format::Aac);
+        let mut stream = get(&server, "GET", "/stream/guess.aac", "");
+        assert!(read_head(&mut stream).starts_with("HTTP/1.0 404"));
+    }
+
+    #[test]
+    fn streams_wav_with_a_header_per_connection() {
+        let (server, path, broadcast) = start(Format::Wav);
+        let mut stream = get(&server, "GET", &path, "");
+        let head = read_head(&mut stream);
+        assert!(head.starts_with("HTTP/1.0 200 OK"), "{head}");
+
+        let mut header = [0u8; 44];
+        stream.read_exact(&mut header).unwrap();
+        assert_eq!(header, wav_header(48_000));
+
+        // Publish until the connection has subscribed and the samples arrive.
+        let feeder_stop = Arc::new(AtomicBool::new(false));
+        let feeder = {
+            let (broadcast, stop) = (Arc::clone(&broadcast), Arc::clone(&feeder_stop));
+            thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    broadcast.publish(Arc::from(&[1u8, 2, 3, 4][..]));
+                    thread::sleep(Duration::from_millis(10));
+                }
+            })
+        };
+        let mut samples = [0u8; 8];
+        stream.read_exact(&mut samples).unwrap();
+        assert_eq!(samples, [1, 2, 3, 4, 1, 2, 3, 4]);
+        assert_eq!(server.client_count(&path), 1);
+        feeder_stop.store(true, Ordering::SeqCst);
+        feeder.join().unwrap();
+
+        drop(stream);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while server.client_count(&path) > 0 && Instant::now() < deadline {
+            broadcast.publish(Arc::from(&[0u8; 4][..])); // a failed write ends the connection
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(server.client_count(&path), 0);
+    }
+
+    #[test]
+    fn head_requests_get_headers_only() {
+        let (server, path, _broadcast) = start(Format::Aac);
+        let mut stream = get(&server, "HEAD", &path, "");
+        let head = read_head(&mut stream);
+        assert!(head.contains("Content-Type: audio/aac"));
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).unwrap();
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn wav_range_probes_are_refused() {
+        let (server, path, _broadcast) = start(Format::Wav);
+        let mut stream = get(&server, "GET", &path, "Range: bytes=0-\r\n");
+        assert!(read_head(&mut stream).starts_with("HTTP/1.0 416"));
+    }
+
+    #[test]
+    fn several_streams_share_one_port_and_can_be_removed() {
+        let server = StreamServer::start(IpAddr::V4(Ipv4Addr::LOCALHOST), 0).unwrap();
+        let (a, b) = (Broadcast::new(8), Broadcast::new(8));
+        let path_a = server.add_stream(Encoding::of(Format::Aac), TrimPlan::NONE, Arc::clone(&a));
+        let path_b = server.add_stream(Encoding::of(Format::Wav), TrimPlan::NONE, Arc::clone(&b));
+        assert_ne!(path_a, path_b);
+
+        let mut stream = get(&server, "GET", &path_b, "");
+        assert!(read_head(&mut stream).contains("Content-Type: audio/wav"));
+        let mut header = [0u8; 44];
+        stream.read_exact(&mut header).unwrap();
+
+        server.remove_stream(&path_b);
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).unwrap(); // the connection ends
+        let mut again = get(&server, "GET", &path_b, "");
+        assert!(read_head(&mut again).starts_with("HTTP/1.0 404"));
+        let mut other = get(&server, "HEAD", &path_a, "");
+        assert!(read_head(&mut other).contains("audio/aac"), "the other stream is still offered");
+    }
+}

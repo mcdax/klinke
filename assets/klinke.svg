@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Klinke">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b3340"/>
+      <stop offset="1" stop-color="#151a22"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#g)"/>
+  <!-- a speaker -->
+  <rect x="14" y="16" width="20" height="32" rx="5" fill="#f4f1ea"/>
+  <circle cx="24" cy="38" r="5.5" fill="#151a22"/>
+  <circle cx="24" cy="24" r="2.5" fill="#151a22"/>
+  <!-- the sound relayed to it -->
+  <path d="M40 25a10 10 0 0 1 0 14" fill="none" stroke="#f2a33c" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M45.5 20a17.5 17.5 0 0 1 0 24" fill="none" stroke="#f2a33c" stroke-width="3.5" stroke-linecap="round" opacity=".6"/>
+</svg>

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Klinke
+GenericName=Sonos Speakers
+GenericName[de]=Sonos-Lautsprecher
+Comment=Play this PC's sound on Sonos speakers
+Comment[de]=Den Ton dieses PCs auf Sonos-Lautsprechern abspielen
+Exec=/usr/bin/klinke open
+Icon=klinke
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
+Keywords=Sonos;Speaker;Audio;Stream;Lautsprecher;
+StartupNotify=false

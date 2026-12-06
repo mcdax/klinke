@@ -1,0 +1,370 @@
+# Klinke
+
+Play what your Linux PC plays on your Sonos speakers.
+
+Every Sonos room shows up as a sound output of the PC, such as
+"Küche (Sonos)". Pick one in your sound settings like any other speaker, and
+the volume keys control it. Klinke runs in the background and comes with
+a control panel in the browser for the rooms, the delay and every other
+setting.
+
+![The control panel: the PC's sound is plugged into a room](docs/panel.png)
+
+*Klinke* is German for an audio jack, and for a door handle: it plugs your PC
+into a room. It began as a Linux counterpart to the Windows
+[RoomRelay](https://github.com/guicn555/RoomRelay) app. It is an independent
+project, not affiliated with Sonos.
+
+## Install
+
+On any distribution, x86-64 or ARM64, without root and without a compiler:
+
+```sh
+curl -fsSL https://github.com/mcdax/klinke/releases/latest/download/install.sh | sh
+```
+
+That downloads the latest release, checks it against its checksum, puts
+`klinke` into `~/.local/bin` and starts the setup. The setup
+
+1. checks that the PC has what it needs (PipeWire or PulseAudio, ffmpeg) and
+   offers to install what is missing,
+2. finds your Sonos rooms and asks which ones should become outputs,
+3. asks whether the shortest delay or robustness matters more,
+4. opens the firewall for the speakers if one is on (it shows the command and
+   asks first),
+5. starts Klinke in the background, now and at every login, and adds it to
+   the application menu.
+
+Then choose a room as the output in your desktop's sound settings and play
+something. `klinke open` shows the control panel.
+
+Other ways to install. Afterwards run `klinke setup` once, or, with a
+package, just click "Klinke" in the application menu: it starts with every
+room as an output and opens the control panel.
+
+| | |
+|---|---|
+| Debian, Ubuntu, Mint | download the `.deb` from the [releases](https://github.com/mcdax/klinke/releases/latest), then `sudo apt install ./klinke_*.deb` |
+| Fedora, openSUSE | download the `.rpm`, then `sudo dnf install ./klinke-*.rpm` (or `zypper install`) |
+| Nix | `nix profile add github:mcdax/klinke` (on NixOS take `#full`, which brings ffmpeg and pactl) |
+| From source | `git clone https://github.com/mcdax/klinke && cd klinke && ./install.sh` |
+
+The packages bring ffmpeg and pactl along. The downloaded program is one
+static file that runs on any distribution; it uses the ffmpeg and pactl that
+are installed, and `klinke doctor` gives the command to install them if
+they are not.
+
+Would you rather read the installer first? Download `install.sh` from the
+releases, look at it, and run `sh install.sh`. No questions wanted?
+`sh install.sh --no-setup` followed by `klinke setup --yes` takes the
+suggested answers.
+
+**Updating** is installing again: the same line, or the newer package.
+**Removing:** `klinke uninstall` takes the background service and the menu
+entry away again; then delete `~/.local/bin/klinke` or remove the package.
+Your settings stay in `~/.config/klinke`.
+
+### Requirements
+
+- PipeWire with `pipewire-pulse`, or PulseAudio
+- `pactl` 16 or newer (package `pulseaudio-utils`; it works with PipeWire too)
+- `ffmpeg` with the PulseAudio input device (standard in distribution builds)
+- Sonos speakers on the same network as the PC
+- Only to build from source: Rust 1.89 or newer with a C linker, or Nix
+  (`install.sh` uses whichever is there)
+
+`klinke doctor` checks all of this and says how to fix what is missing.
+
+## Everyday use
+
+- **Playing to a room:** make its output the default, or move one application
+  there in your desktop's volume mixer. The room starts as soon as there is
+  sound. A program that merely keeps a silent stream open, as some do all the
+  time, does not take the speaker.
+- **Volume:** the output's slider, the volume keys and mute act on the Sonos
+  itself (on the whole group if the room is grouped). Changes made in the
+  Sonos app show up on the slider.
+- **Stopping:** when the output has been silent for 15 seconds, the speaker
+  is released. The next sound starts it again.
+- **A speaker that stops by itself** while there is sound to play is started
+  again once. That happens after a long while with a much-shortened delay,
+  when the speaker's buffer finally runs dry. If someone stops it again within
+  a minute, it is left alone until something new plays.
+- **Groups:** if the room is grouped with others in the Sonos app at the
+  time, the whole group plays.
+- **Another source:** if someone picks another source on the speaker,
+  Klinke leaves it alone until playback on the output stops and starts
+  again.
+- **New rooms** are found by themselves within ten minutes, or at once with
+  "Search for rooms again" in the panel.
+
+Your desktop remembers the output you picked by name, so after a restart the
+same room is selected again.
+
+## The control panel
+
+`klinke open`, or "Klinke" in the application menu. It is served by the
+running Klinke at `http://127.0.0.1:8008` and reachable from this PC only.
+It speaks English and German.
+
+- **Rooms:** where the PC's sound goes, as a cable from the PC to a room.
+  "Play here" plugs it into another room. Each room has its volume, and under
+  "Details" its delay, its loudest volume and a test sound.
+- **Settings:** everything in the table below. Saving applies at once; only
+  rooms whose stream is affected restart.
+- **Help:** checks everything Klinke depends on, shows its latest
+  messages, and restarts or quits it.
+
+## Settings
+
+The settings live in `~/.config/klinke/config.toml`. The file explains
+every option, and a running Klinke applies it within a few seconds when it
+changes. Three ways to change them:
+
+```sh
+klinke open                                   # the control panel
+klinke config set encoding.format wav         # one option
+klinke config edit                            # the file, in your editor
+```
+
+`klinke config` lists every option with its value.
+
+| Option | Default | What it does |
+|---|---|---|
+| `encoding.format` | `aac` | `wav`, `aac` or `mp3`; see [Formats](#formats) |
+| `encoding.aac_bitrate`, `encoding.mp3_bitrate` | 256, 320 | kbit/s |
+| `encoding.sample_rate` | 48000 | or 44100, which avoids a conversion for music |
+| `latency.mode` | `low` | `low`, `balanced` or `stable`; see [Delay](#delay) |
+| `latency.trim_ms` | not set | one fixed trim for every room, instead of the mode |
+| `latency.capture_block_ms` | 5 | sound is picked up in pieces of this length (2–100) |
+| `latency.silence_wait_seconds` | 3 | how long the trim waits for a quiet moment |
+| `network.port` | 8000 | the speakers fetch the sound from this TCP port |
+| `network.address` | `auto` | this PC's address to fetch from, if the wrong network is chosen |
+| `outputs.name` | `{room} (Sonos)` | how a room's output is called |
+| `outputs.title` | `Klinke from {host}` | what the Sonos app shows |
+| `outputs.idle_seconds` | 15 | quiet time before a speaker is released |
+| `outputs.rescan_minutes` | 10 | how often to look for new rooms; 0 only at the start |
+| `volume.sync` | true | the output's volume and mute control the speaker |
+| `volume.max` | 100 | the Sonos volume that 100 % on the PC stands for |
+| `stream.room`, `stream.source` | none, `virtual` | defaults for `klinke stream` |
+| `panel.enabled`, `panel.port` | true, 8008 | the control panel |
+| `desktop.notifications` | true | a notification when a room cannot start |
+| `calibrate.mic` | default input | the microphone for measuring |
+| `rooms.NAME.enabled` | true | offer the room as an output |
+| `rooms.NAME.max_volume` | `volume.max` | the room's own loudest volume |
+| `rooms.NAME.trim_wav_ms`, `…trim_aac_ms` | built in | the room's trim, as measured |
+
+`volume.max` is worth a look: with 60, the PC's slider at 100 % is Sonos
+volume 60, so a slip on the volume keys cannot get loud.
+
+## Commands
+
+```sh
+klinke                 # where things stand; offers setup the first time
+klinke setup           # guided setup
+klinke open            # the control panel
+klinke status          # what Klinke is doing, room by room
+klinke doctor          # check everything it needs
+klinke config          # show or change settings (set, get, unset, edit, reset)
+klinke start | stop    # the background service
+klinke install         # install the service and the menu entry (setup does this)
+klinke uninstall       # remove them again; settings are kept
+klinke speakers        # run the service in this terminal (alias: run)
+klinke stream …        # a one-off stream, see below
+klinke scan            # list rooms
+klinke apps            # what is playing, and the names --app matches
+klinke devices         # audio devices --source can capture
+klinke volume -r Küche 30      # a room's Sonos volume; +5 / -5 work too
+klinke calibrate -r Küche      # measure a room's delay limit (see "Delay")
+klinke restore         # clean up after a crash
+```
+
+Add `-v` (or `-vv`) to any command for more detail.
+
+## One-off streams
+
+`klinke stream` sends something to one room until you press Ctrl+C, without
+the background service (stop that first with `klinke stop`; only one
+Klinke runs at a time).
+
+```sh
+klinke stream --room Wohnzimmer            # everything the PC plays
+klinke stream -r Küche --app firefox --app spotify   # only these apps
+klinke stream -r Küche --keep-local        # also keep playing on the PC
+klinke stream -r Küche --source line       # an input, e.g. a turntable on the line-in
+klinke stream -r Küche --format wav        # lowest delay (~0.2 s), lossless
+klinke stream -r Küche -f wav --trim 0     # turn off buffer trimming
+```
+
+`--room` takes the name shown by `scan`, ignoring case. A room that is part of
+a group selects the whole group, and a unique part of a name is enough. Use
+`--ip` with a speaker's address if discovery does not find it.
+
+`--source` takes part of a device's name from `klinke devices`. An output
+is recorded while it keeps playing on the PC; an input such as a line-in or a
+microphone is sent as it comes in.
+
+`stream --serve-only` serves the stream without telling a speaker to play it
+and prints the URL, which is handy for testing with VLC or curl.
+
+## Formats
+
+| Format | Bandwidth | Delay | Notes |
+|---|---|---|---|
+| `wav` | ~1.5 Mbit/s | **~0.2 s** | Lossless 16-bit. Best for video and games; needs a solid network. |
+| `aac` (default) | 64–320 kbps | ~0.6 s | Sonos plays it as internet radio. The most forgiving on weak Wi-Fi. |
+| `mp3` | up to 320 kbps | ~7 s | Also played as internet radio; its buffer is not trimmed. |
+
+There is no raw `audio/L16` option: Sonos does not support it (see the Windows
+app's issue #32).
+
+## Delay
+
+The delays above were measured with a microphone on a Sonos One stereo pair:
+short beeps went into Klinke, and the time until the microphone heard them
+was recorded.
+
+| Format | Untrimmed | With the default trim |
+|---|---|---|
+| WAV | 525 ms | 212 ms |
+| AAC | 7.1 s | 0.58 s |
+
+Most of the untrimmed delay is the speaker's own start-up buffer. Before it
+starts playing, a Sonos collects about 0.4 s of a WAV stream, or about 7 s of
+AAC, which it treats as internet radio. After that it plays what arrives and
+never builds the buffer back up.
+
+So once the speaker is playing, Klinke leaves out a piece of the stream:
+300 ms for WAV and 6.5 s for AAC by default. It takes silence when it can, and
+otherwise cuts once with a short fade, a few seconds into the stream. The
+delay stays low for the rest of the session. If the speaker reconnects, the
+trim happens again.
+
+Skipping more than the speaker has buffered makes it drop out. With WAV that
+happened at 375 ms, and 350 ms was still clean. Different Sonos models may
+buffer differently, and a weak network needs more buffer. `latency.mode`
+chooses how close to the limit to go:
+
+| Mode | Trim | When |
+|---|---|---|
+| `low` | the room's measured trim, else the default | the shortest delay |
+| `balanced` | 100 ms (WAV) or 300 ms (AAC) less | the sound sometimes drops out |
+| `stable` | none | nothing else helps; the delay is the untrimmed one |
+
+### Measuring a room
+
+With any microphone near the speaker, Klinke can find a room's limit
+itself. In the control panel: the room's "Details", then "Measure with a
+microphone". Or, with the background service stopped:
+
+```sh
+klinke calibrate -r Arbeitszimmer --mic auna          # WAV, about 2 minutes
+klinke calibrate -r Arbeitszimmer --mic auna -f aac   # AAC, about 4 minutes
+```
+
+How it works:
+1. It plays short beeps through the room and records the stream and the
+   microphone together.
+2. It measures once untrimmed, then trims a little more on each fresh
+   connection until beeps go missing or arrive late. It then checks once
+   halfway between the last clean and the first failing trim.
+3. It saves a trim that keeps a safety distance from the first failure: 100 ms
+   for WAV, 200 ms for AAC. It never saves more than a trim that measured
+   clean.
+
+The result is saved as the room's `trim_wav_ms` or `trim_aac_ms` and used from
+then on. `--mic` takes part of the microphone's name; without it, the one in
+the settings or the default input is used. Measuring needs PipeWire's
+`pw-play`, `pw-record` and `pw-link`.
+
+```console
+$ klinke calibrate -r Arbeitszimmer --mic auna -f aac
+Calibrating Arbeitszimmer for AAC 256 kbps with the microphone "Auna Mic CM900 Mono".
+  trim     0 ms: delay  7083 ms   clean
+  trim  5583 ms: delay  1481 ms   clean
+  …
+  trim  6583 ms: delay   485 ms   clean
+  trim  6833 ms: delay   235 ms   6 of 8 beeps, spread 3 ms
+  trim  6708 ms: delay   360 ms   clean
+Clean up to 6708 ms. Saved 6633 ms for Arbeitszimmer (AAC 256 kbps), for a delay of about 450 ms.
+```
+
+## How it works
+
+1. For each room Klinke adds a virtual output (a PulseAudio null sink,
+   created through `pactl`). Nothing reaches the PC's own speakers from it.
+2. When an application plays to such an output, ffmpeg records the output's
+   monitor and encodes it as AAC, MP3 or WAV.
+3. A small HTTP server offers the stream on a random URL.
+4. Klinke tells the room's group coordinator to play that URL over UPnP.
+
+The output's volume is not applied to the recording. Klinke passes it on to
+the speaker instead, so the volume keys change the Sonos volume and the stream
+always carries the full signal.
+
+When Klinke stops, it stops the speakers it was playing on, unless someone
+has switched one to another source in the meantime, and removes its outputs.
+If the sound server restarts or the network is not there yet, it waits and
+carries on.
+
+A one-off `stream` uses a single output called **Klinke**. In whole-system
+mode it makes that output the default; with `--app` it moves only the matching
+applications' streams there, including ones that start later. On Ctrl+C it
+moves every stream back and restores the default output.
+
+## Troubleshooting
+
+Start with `klinke doctor`, or "Check everything" on the panel's Help page.
+
+- **A room stays silent.** Klinke warns after 10 seconds, in the panel and
+  with a desktop notification. A firewall is the usual cause: the speakers have
+  to reach TCP port 8000 on the PC. The warning shows the command for your
+  firewall, for example `sudo ufw allow from 192.168.1.0/24 to any port 8000
+  proto tcp`.
+- **No rooms found.** The PC and the speakers must be on the same network or
+  VLAN; guest networks and some mesh setups block discovery. Klinke keeps
+  searching. For a one-off stream, try `--ip`.
+- **No sound on the PC after a crash.** If Klinke was killed rather than
+  stopped, a virtual output can stay behind. Run `klinke restore`, which
+  is also done automatically the next time it starts.
+- **Short dropouts, especially with WAV.** The trimmed buffer leaves less room
+  for Wi-Fi hiccups. Choose the `balanced` delay mode, measure the room, or
+  use `aac`.
+- **"already running".** Only one Klinke runs at a time. For a one-off
+  `stream` or `calibrate`, stop the background service first with
+  `klinke stop`.
+- **The sound stops for a moment every so often.** The speaker's shortened
+  buffer ran dry and Klinke started it again; the Help page's messages say
+  so. Choose the `balanced` or `stable` delay mode to make that rare.
+- **What happened?** The panel's Help page shows Klinke's latest messages;
+  `journalctl --user -u klinke -f` follows them.
+
+## Limitations
+
+- No tray icon; the control panel is a page in the browser.
+- Discovery is IPv4 only.
+- No EQ or delay processing.
+- The stream is not encrypted or authenticated. Use it on networks you trust.
+  The control panel only listens on this PC.
+
+## Development
+
+```sh
+cargo build
+cargo test          # unit tests plus local socket tests; no speakers needed
+```
+
+A C linker is needed, as for any Rust project (`build-essential` on
+Debian/Ubuntu). With Nix, `nix develop` opens a shell with everything,
+including ffmpeg and pactl, and `nix build` builds the package.
+
+A release is a tag: `git tag v0.2.0 && git push --tags` builds the static
+programs, the packages and the installer and publishes them (see
+`.github/workflows/release.yml`).
+
+`AGENTS.md` describes the layout, the Sonos quirks that matter and how to try
+the whole service against a stand-in speaker that makes no sound.
+
+## License
+
+MIT. Derived from RoomRelay for Windows; see [LICENSE](LICENSE).

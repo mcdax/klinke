@@ -1,0 +1,21 @@
+# The systemd user unit that the .deb and .rpm packages install. Each user
+# turns it on for themselves with `klinke setup`, or by hand:
+#
+#   systemctl --user enable --now klinke
+#
+# Without a package, `klinke install` writes the same unit into
+# ~/.config/systemd/user with the right path.
+[Unit]
+Description=Klinke: Sonos rooms as sound outputs
+After=pipewire-pulse.service pulseaudio.service
+
+[Service]
+ExecStart=/usr/bin/klinke speakers
+Restart=on-failure
+RestartSec=10
+# Klinke stops its helpers itself, after it has stopped the speakers.
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Unit tests and local socket tests; they need no speakers and no sound server.
+      - run: cargo test --locked
+      - name: The installer parses
+        run: sh -n install.sh

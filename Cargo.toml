@@ -1,0 +1,72 @@
+[package]
+name = "klinke"
+version = "0.1.0"
+edition = "2024"
+# let-chains (1.88), File::try_lock (1.89)
+rust-version = "1.89"
+description = "Play what your Linux PC plays on Sonos speakers"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/mcdax/klinke"
+keywords = ["sonos", "audio", "pipewire", "pulseaudio", "streaming"]
+categories = ["command-line-utilities", "multimedia::audio"]
+
+[profile.release]
+lto = true
+strip = true
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.7", features = ["derive"] }
+ctrlc = { version = "3.5.2", features = ["termination"] }
+env_logger = "0.11.11"
+if-addrs = "0.15.0"
+log = "0.4.35"
+roxmltree = "0.21.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+socket2 = "0.6.5"
+toml = "1.2.3"
+ureq = { version = "3.5.1", default-features = false }
+
+# Packages are built from the static binary by the release workflow:
+#   cargo deb --no-build --target x86_64-unknown-linux-musl
+#   cargo generate-rpm --target x86_64-unknown-linux-musl
+[package.metadata.deb]
+maintainer = "Klinke contributors"
+copyright = "2026, Klinke contributors"
+license-file = ["LICENSE", "0"]
+section = "sound"
+priority = "optional"
+# The binary is static; what it needs are the programs it calls.
+depends = "ffmpeg, pulseaudio-utils"
+recommends = "pipewire-bin"
+suggests = "libnotify-bin"
+extended-description = """\
+Every Sonos room becomes a sound output of the PC: pick one in the sound \
+settings like any other speaker, and the volume keys control it. Klinke \
+runs in the background and comes with a control panel in the browser. \
+Run `klinke setup` after installing."""
+assets = [
+    ["target/release/klinke", "usr/bin/", "755"],
+    ["packaging/klinke.service", "usr/lib/systemd/user/", "644"],
+    ["packaging/klinke.desktop", "usr/share/applications/", "644"],
+    ["assets/klinke.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["README.md", "usr/share/doc/klinke/", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/klinke", dest = "/usr/bin/klinke", mode = "755" },
+    { source = "packaging/klinke.service", dest = "/usr/lib/systemd/user/klinke.service", mode = "644" },
+    { source = "packaging/klinke.desktop", dest = "/usr/share/applications/klinke.desktop", mode = "644" },
+    { source = "assets/klinke.svg", dest = "/usr/share/icons/hicolor/scalable/apps/klinke.svg", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/klinke/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/klinke/LICENSE", mode = "644" },
+]
+
+# By file, so that whichever package provides them will do (ffmpeg or
+# ffmpeg-free on Fedora, for one).
+[package.metadata.generate-rpm.requires]
+"/usr/bin/ffmpeg" = "*"
+"/usr/bin/pactl" = "*"
