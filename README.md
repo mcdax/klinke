@@ -203,7 +203,7 @@ the background service (stop that first with `klinke stop`; only one
 Klinke runs at a time).
 
 ```sh
-klinke stream --room Living Room            # everything the PC plays
+klinke stream --room "Living Room"           # everything the PC plays
 klinke stream -r Kitchen --app firefox --app spotify   # only these apps
 klinke stream -r Kitchen --keep-local        # also keep playing on the PC
 klinke stream -r Kitchen --source line       # an input, e.g. a turntable on the line-in
