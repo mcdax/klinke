@@ -8,6 +8,27 @@ the volume keys control it. Klinke runs in the background and comes with
 a control panel in the browser for the rooms, the delay and every other
 setting.
 
+## Quick start
+
+**1. Install.** One line, on any distribution, without root and without a
+compiler:
+
+```sh
+curl -fsSL https://github.com/mcdax/klinke/releases/latest/download/install.sh | sh
+```
+
+The setup that follows finds your speakers and starts Klinke in the
+background. Press Enter to take its suggestions.
+
+**2. Open the control panel:** <http://127.0.0.1:8008>
+
+It is also behind "Klinke" in your application menu, and `klinke open` in a
+terminal.
+
+**3. Play.** Click "Play here" on a room, then play anything on the PC. Or
+pick the room, such as "Küche (Sonos)", as the output in your desktop's sound
+settings.
+
 ![The control panel: the PC's sound is plugged into a room](docs/panel.png)
 
 *Klinke* is German for an audio jack, and for a door handle: it plugs your PC
@@ -17,14 +38,9 @@ project, not affiliated with Sonos.
 
 ## Install
 
-On any distribution, x86-64 or ARM64, without root and without a compiler:
-
-```sh
-curl -fsSL https://github.com/mcdax/klinke/releases/latest/download/install.sh | sh
-```
-
-That downloads the latest release, checks it against its checksum, puts
-`klinke` into `~/.local/bin` and starts the setup. The setup
+The line above works on x86-64 and ARM64. It downloads the latest release,
+checks it against its checksum, puts `klinke` into `~/.local/bin` and starts
+the setup. The setup
 
 1. checks that the PC has what it needs (PipeWire or PulseAudio, ffmpeg) and
    offers to install what is missing,
@@ -35,8 +51,7 @@ That downloads the latest release, checks it against its checksum, puts
 5. starts Klinke in the background, now and at every login, and adds it to
    the application menu.
 
-Then choose a room as the output in your desktop's sound settings and play
-something. `klinke open` shows the control panel.
+At the end it tells you where the control panel is and offers to open it.
 
 Other ways to install. Afterwards run `klinke setup` once, or, with a
 package, just click "Klinke" in the application menu: it starts with every

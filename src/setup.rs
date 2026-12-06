@@ -3,7 +3,8 @@
 //! Enter, and `--yes` takes those answers without asking.
 
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::process::Command;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -312,20 +313,47 @@ pub fn run(options: &Options) -> Result<()> {
         }
     }
 
-    println!("\nAll set.");
+    // Started just now, or already running from before.
+    let panel = running.or_else(instance::running).and_then(|r| r.panel);
+    println!("\nAll set.\n");
+    // First things first: where to go now.
+    match &panel {
+        Some(panel) => {
+            println!("  The control panel:  {panel}");
+            println!("  (also \"Klinke\" in your application menu, or `klinke open`)\n");
+            println!("  • Click \"Play here\" on a room there and play anything on this PC.");
+        }
+        None => println!("  • The control panel opens with `klinke open`, once Klinke is running."),
+    }
     if let Some(room) = offered.first() {
         println!(
-            "  • Choose \"{}\" as the output in your sound settings and play something.",
+            "  • Or choose \"{}\" as the output in your sound settings.",
             config.output_description(&room.name)
         );
     }
     println!("  • The volume keys then control the speaker.");
-    match running.and_then(|r| r.panel) {
-        Some(panel) => println!("  • Rooms, delay and all other settings: {panel}  (or `klinke open`)"),
-        None => println!("  • Rooms, delay and all other settings: `klinke open`, once Klinke is running"),
-    }
     println!("  • Something not working? `klinke doctor` checks everything.");
+    if let Some(panel) = &panel
+        && wizard.interactive
+        && wizard.confirm("\n  Open the control panel now?", true)
+    {
+        open_in_browser(panel);
+    }
     Ok(())
+}
+
+/// Opens a page in the user's browser, detached from this terminal.
+fn open_in_browser(url: &str) {
+    let opened = Command::new("xdg-open")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
+    if opened.is_err() {
+        println!("  Open it in your browser: {url}");
+    }
 }
 
 #[cfg(test)]
