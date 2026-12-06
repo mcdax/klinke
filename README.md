@@ -3,7 +3,7 @@
 Play what your Linux PC plays on your Sonos speakers.
 
 Every Sonos room shows up as a sound output of the PC, such as
-"Küche (Sonos)". Pick one in your sound settings like any other speaker, and
+"Kitchen (Sonos)". Pick one in your sound settings like any other speaker, and
 the volume keys control it. Klinke runs in the background and comes with
 a control panel in the browser for the rooms, the delay and every other
 setting.
@@ -26,7 +26,7 @@ It is also behind "Klinke" in your application menu, and `klinke open` in a
 terminal.
 
 **3. Play.** Click "Play here" on a room, then play anything on the PC. Or
-pick the room, such as "Küche (Sonos)", as the output in your desktop's sound
+pick the room, such as "Kitchen (Sonos)", as the output in your desktop's sound
 settings.
 
 ![The control panel: the PC's sound is plugged into a room](docs/panel.png)
@@ -189,8 +189,8 @@ klinke stream …        # a one-off stream, see below
 klinke scan            # list rooms
 klinke apps            # what is playing, and the names --app matches
 klinke devices         # audio devices --source can capture
-klinke volume -r Küche 30      # a room's Sonos volume; +5 / -5 work too
-klinke calibrate -r Küche      # measure a room's delay limit (see "Delay")
+klinke volume -r Kitchen 30      # a room's Sonos volume; +5 / -5 work too
+klinke calibrate -r Kitchen      # measure a room's delay limit (see "Delay")
 klinke restore         # clean up after a crash
 ```
 
@@ -203,12 +203,12 @@ the background service (stop that first with `klinke stop`; only one
 Klinke runs at a time).
 
 ```sh
-klinke stream --room Wohnzimmer            # everything the PC plays
-klinke stream -r Küche --app firefox --app spotify   # only these apps
-klinke stream -r Küche --keep-local        # also keep playing on the PC
-klinke stream -r Küche --source line       # an input, e.g. a turntable on the line-in
-klinke stream -r Küche --format wav        # lowest delay (~0.2 s), lossless
-klinke stream -r Küche -f wav --trim 0     # turn off buffer trimming
+klinke stream --room Living Room            # everything the PC plays
+klinke stream -r Kitchen --app firefox --app spotify   # only these apps
+klinke stream -r Kitchen --keep-local        # also keep playing on the PC
+klinke stream -r Kitchen --source line       # an input, e.g. a turntable on the line-in
+klinke stream -r Kitchen --format wav        # lowest delay (~0.2 s), lossless
+klinke stream -r Kitchen -f wav --trim 0     # turn off buffer trimming
 ```
 
 `--room` takes the name shown by `scan`, ignoring case. A room that is part of
@@ -273,8 +273,8 @@ itself. In the control panel: the room's "Details", then "Measure with a
 microphone". Or, with the background service stopped:
 
 ```sh
-klinke calibrate -r Arbeitszimmer --mic auna          # WAV, about 2 minutes
-klinke calibrate -r Arbeitszimmer --mic auna -f aac   # AAC, about 4 minutes
+klinke calibrate -r Office --mic usb          # WAV, about 2 minutes
+klinke calibrate -r Office --mic usb -f aac   # AAC, about 4 minutes
 ```
 
 How it works:
@@ -293,15 +293,15 @@ the settings or the default input is used. Measuring needs PipeWire's
 `pw-play`, `pw-record` and `pw-link`.
 
 ```console
-$ klinke calibrate -r Arbeitszimmer --mic auna -f aac
-Calibrating Arbeitszimmer for AAC 256 kbps with the microphone "Auna Mic CM900 Mono".
+$ klinke calibrate -r Office --mic usb -f aac
+Calibrating Office for AAC 256 kbps with the microphone "USB Microphone".
   trim     0 ms: delay  7083 ms   clean
   trim  5583 ms: delay  1481 ms   clean
   …
   trim  6583 ms: delay   485 ms   clean
   trim  6833 ms: delay   235 ms   6 of 8 beeps, spread 3 ms
   trim  6708 ms: delay   360 ms   clean
-Clean up to 6708 ms. Saved 6633 ms for Arbeitszimmer (AAC 256 kbps), for a delay of about 450 ms.
+Clean up to 6708 ms. Saved 6633 ms for Office (AAC 256 kbps), for a delay of about 450 ms.
 ```
 
 ## How it works
