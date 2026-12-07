@@ -67,7 +67,7 @@ const AGAIN_MEANS_STOP: Duration = Duration::from_secs(60);
 const EARLY_STOP: Duration = Duration::from_secs(3 * 60);
 /// At most this many times in a row the trim is lowered, until a stream
 /// lasts past `EARLY_STOP` or the playback ends.
-const BACKOFF_LIMIT: u32 = 3;
+const BACKOFF_LIMIT: u32 = 6;
 /// How long the panel says that a room's trim was lowered.
 const LOWERED_SHOWN: Duration = Duration::from_secs(60 * 60);
 /// How long the test sound may take to claim the speaker without sound.

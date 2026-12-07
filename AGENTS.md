@@ -157,8 +157,9 @@ install.sh           download the release (or build from a checkout), run setup
     been silent and something new plays (`RoomOutput::revive`).
   - **A speaker that stopped right after the start** (within `EARLY_STOP`,
     3 min, of the session's start) ran out of buffer: the trim was too deep
-    for that model. Seen on a Beam: 300 and 200 ms stopped after ~17 s every
-    time, 100 ms played on. `RoomOutput::back_off` lowers the trim by
+    for that model. Seen on a Beam: 300 down to 150 ms stopped after
+    ~17-28 s every time, 100 ms played on; starting from 300 ms the service
+    found 100 ms by itself in about two minutes. `RoomOutput::back_off` lowers the trim by
     `Format::trim_step` (50 ms WAV, 250 ms AAC), switches to a new session
     without stopping the speaker, and leaves the value in
     `RoomOutput::lowered`, which `claim` uses at once. The service then saves
@@ -166,7 +167,7 @@ install.sh           download the release (or build from a checkout), run setup
     added back so `Config::trim` gives the lowered value) and changes its
     own settings the same way, so the save restarts nothing. Only the room's
     own or the built-in trim is lowered, never `--trim` or `latency.trim_ms`;
-    it never goes up again by itself. `BACKOFF_LIMIT` (3) steps in a row,
+    it never goes up again by itself. `BACKOFF_LIMIT` (6) steps in a row,
     until a session lasts past `EARLY_STOP` or the playback ends; after that
     the old start-once rule applies. The panel shows notice `trim-lowered`
     for an hour.

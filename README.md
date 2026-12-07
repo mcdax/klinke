@@ -112,7 +112,7 @@ Your settings stay in `~/.config/klinke`.
 - **A speaker that stops right after the start** buffers less than the trim
   assumed. Klinke then skips less of that room's buffer (50 ms less for WAV,
   250 ms for AAC), starts it again at once and saves the new value as the
-  room's trim, so it starts right the next time. That repeats up to three
+  room's trim, so it starts right the next time. That repeats up to six
   times in a row; the panel and a notification say so.
 - **Groups:** if the room is grouped with others in the Sonos app at the
   time, the whole group plays.
