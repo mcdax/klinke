@@ -79,6 +79,13 @@ install.sh           download the release (or build from a checkout), run setup
 
 ## Things that matter
 
+- **The recording is pinned (`encoder::pinned`).** ffmpeg records
+  `<sink>.monitor` with `PULSE_PROP=node.dont-move=true`. Without it,
+  PipeWire treats a recording of the default output's monitor as following
+  the default: switching the desktop to the headset moved Klinke's recording
+  to the headset's monitor, so the room played on until it was released
+  15 s later for want of streams. Measured with a microphone, fixed and
+  measured again.
 - **Virtual sink instead of muting.** Audio is routed into a null sink and
   its `.monitor` is recorded. An idle null sink still produces real-time
   silence, so the stream needs no separate pacing. `stream` calls its sink

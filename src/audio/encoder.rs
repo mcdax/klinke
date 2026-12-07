@@ -29,6 +29,19 @@ fn fragment_bytes(sample_rate: u32, block: Duration) -> usize {
     frames * PCM_FRAME_BYTES
 }
 
+/// The recording must stay on the output it was started for. PipeWire treats
+/// a recording of the default output's monitor as following the default:
+/// when the user picks another output, WirePlumber moves it to that one's
+/// monitor, and the room went on playing whatever the PC played, until the
+/// room was released for want of streams. `node.dont-move` keeps it put;
+/// libpulse hands `PULSE_PROP` to the stream. Properties the user set are kept.
+fn pinned(user: Option<&str>) -> String {
+    match user.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(props) => format!("{props} node.dont-move=true"),
+        None => "node.dont-move=true".to_string(),
+    }
+}
+
 pub struct Encoder {
     child: Child,
     reader: Option<JoinHandle<()>>,
@@ -48,6 +61,7 @@ impl Encoder {
         debug!("ffmpeg {}", args.join(" "));
         let mut child = Command::new("ffmpeg")
             .args(&args)
+            .env("PULSE_PROP", pinned(std::env::var("PULSE_PROP").ok().as_deref()))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -146,6 +160,13 @@ fn pump(mut output: ChildStdout, format: Format, broadcast: &Broadcast) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recording_is_pinned_to_its_output() {
+        assert_eq!(pinned(None), "node.dont-move=true");
+        assert_eq!(pinned(Some("  ")), "node.dont-move=true");
+        assert_eq!(pinned(Some("media.role=music")), "media.role=music node.dont-move=true");
+    }
 
     const DEFAULT_BLOCK: Duration = Duration::from_millis(5);
 
