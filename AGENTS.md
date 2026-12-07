@@ -277,7 +277,8 @@ install.sh           download the release (or build from a checkout), run setup
 - **Back to WAV (`speakers::Fallback`, `probe.rs`).** While on AAC nothing
   can be learnt from the stream: it needs a sixth of WAV's bandwidth. So after
   `FALLBACK_RETRY` (5 min, doubled per further fallback up to 40 min; reset
-  after 30 min of clean WAV) the network is checked every minute: three
+  once a WAV session is 30 min old with no stall in its last 10 min, on
+  changed encoding settings and on restart) the network is checked every minute: three
   seconds of 1400-byte pings at 1.25 times WAV's rate, through an
   unprivileged ping socket, in a thread. At most 2 % lost or later than
   100 ms passes. Sonos refuses unsolicited POST bodies on port 1400 (405/500

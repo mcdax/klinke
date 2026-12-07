@@ -244,8 +244,9 @@ After five minutes Klinke checks once a minute whether the network would
 carry WAV again: for three seconds it sends the speaker large pings at a
 little more than WAV's rate. When nearly all come back in time, the room
 returns to WAV at the next quiet moment, such as between two songs. Each
-further fallback doubles the five minutes, up to 40; half an hour of clean
-WAV starts again from five. Where the system does not let programs ping
+further fallback doubles the five minutes, up to 40. A WAV session that has
+run for half an hour, with no stall in its last ten minutes, starts again
+from five; so do new sound settings and a restart. Where the system does not let programs ping
 (`net.ipv4.ping_group_range`), WAV is simply tried again after the wait.
 Turn all of this off with `encoding.fallback = false`.
 

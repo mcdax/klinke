@@ -80,8 +80,9 @@ const PROBE_FOR: Duration = Duration::from_secs(3);
 const SWITCH_QUIET: Duration = Duration::from_millis(700);
 /// Without a quiet moment, it switches anyway this much later.
 const SWITCH_ANYWAY: Duration = Duration::from_secs(5 * 60);
-/// WAV that has played this long without falling behind makes the next
-/// fallback wait the shortest time again.
+/// A WAV session this old, with no stall in the last `FALLBACK_WINDOW`, makes
+/// the next fallback wait the shortest time again. Older stalls do not
+/// count: the network has evidently recovered.
 const FALLBACK_FORGIVEN: Duration = Duration::from_secs(30 * 60);
 
 /// What wakes the service.
