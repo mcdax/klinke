@@ -35,6 +35,7 @@ use crate::config::{Config, TrimSource};
 use crate::doctor;
 use crate::format::{Encoding, Format};
 use crate::net;
+use crate::probe::{self, Probe};
 use crate::server::{Broadcast, LISTENER_QUEUE, StreamServer};
 use crate::sonos::topology::{self, Room, Zone};
 use crate::sonos::{Speaker, control, ssdp};
@@ -67,6 +68,21 @@ const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
 /// switched to AAC, if the settings allow it.
 const FALLBACK_STALLS: usize = 3;
 const FALLBACK_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// After a fallback, WAV is considered again this much later; after the next
+/// fallbacks twice, four and at most eight times as long.
+const FALLBACK_RETRY: Duration = Duration::from_secs(5 * 60);
+/// From then on the network is checked this often, until it would carry WAV.
+const PROBE_EVERY: Duration = Duration::from_secs(60);
+/// How long one check sends.
+const PROBE_FOR: Duration = Duration::from_secs(3);
+/// WAV is tried again at a quiet moment, such as between two songs, so the
+/// switch is not heard: this long without sound on the output.
+const SWITCH_QUIET: Duration = Duration::from_millis(700);
+/// Without a quiet moment, it switches anyway this much later.
+const SWITCH_ANYWAY: Duration = Duration::from_secs(5 * 60);
+/// WAV that has played this long without falling behind makes the next
+/// fallback wait the shortest time again.
+const FALLBACK_FORGIVEN: Duration = Duration::from_secs(30 * 60);
 
 /// What wakes the service.
 pub enum Msg {
@@ -397,6 +413,20 @@ fn fake_zones() -> Option<Vec<Zone>> {
         })
         .collect();
     Some(zones)
+}
+
+/// How long after a room's `count`th fallback WAV is tried again. Debug
+/// builds take the first wait from `KLINKE_FALLBACK_RETRY_SECONDS`, for
+/// trying it out.
+fn fallback_retry(count: u32) -> Duration {
+    #[cfg(debug_assertions)]
+    let first = std::env::var("KLINKE_FALLBACK_RETRY_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .map_or(FALLBACK_RETRY, Duration::from_secs);
+    #[cfg(not(debug_assertions))]
+    let first = FALLBACK_RETRY;
+    first * (1 << count.saturating_sub(1).min(3))
 }
 
 #[cfg(not(debug_assertions))]
@@ -782,7 +812,8 @@ impl Daemon {
                 }
                 if old.encoding != new.encoding {
                     // New sound settings: WAV gets another chance.
-                    output.fallback = false;
+                    output.fallback = None;
+                    output.fallbacks = 0;
                 }
                 if old.encoding != new.encoding || old.latency != new.latency {
                     output.listen_afresh();
@@ -1119,11 +1150,11 @@ impl Daemon {
                 fix: None,
             });
         }
-        for output in self.outputs.iter().filter(|o| o.fallback) {
+        for output in self.outputs.iter().filter(|o| o.fallback.is_some()) {
             notices.push(Notice {
                 code: "fallback".into(),
                 text: format!(
-                    "The network to {} did not keep up with WAV, so it plays AAC for now, about 0.6 s behind. Klinke tries WAV again when it starts again.",
+                    "The network to {} did not keep up with WAV, so it plays AAC for now, about 0.6 s behind. Klinke tries WAV again in a while.",
                     output.zone.name
                 ),
                 room: Some(output.zone.name.clone()),
@@ -1255,9 +1286,73 @@ struct RoomOutput {
     /// Take the speaker without waiting for sound, as the test sound needs;
     /// forgotten again at this time.
     claim_until: Option<Instant>,
-    /// The network did not keep up with WAV: the room plays AAC until
-    /// Klinke starts again or the sound settings change.
-    fallback: bool,
+    /// The network did not keep up with WAV: the room plays AAC until it is
+    /// time to try WAV again, or the sound settings change.
+    fallback: Option<Fallback>,
+    /// Fallbacks lately, which make the next wait for WAV longer.
+    fallbacks: u32,
+}
+
+/// A room playing AAC because its network did not keep up with WAV.
+struct Fallback {
+    /// Before this, WAV is not considered.
+    retry_at: Instant,
+    /// When to check the network next.
+    probe_at: Instant,
+    probe: Option<JoinHandle<std::io::Result<Probe>>>,
+    /// Since when WAV may come back: the network passed a check, or cannot
+    /// be checked. It switches at the next quiet moment.
+    ready_since: Option<Instant>,
+}
+
+impl Fallback {
+    fn new(retry_at: Instant) -> Self {
+        Fallback { retry_at, probe_at: retry_at, probe: None, ready_since: None }
+    }
+
+    /// Checks the network to `speaker` once it is time, and notes when a
+    /// check has passed. True once WAV may come back.
+    fn ready(&mut self, label: &str, speaker: IpAddr, wav: &Encoding, now: Instant) -> bool {
+        if now < self.retry_at {
+            return false;
+        }
+        if self.ready_since.is_some() {
+            return true;
+        }
+        match self.probe.take() {
+            Some(running) if !running.is_finished() => self.probe = Some(running),
+            Some(done) => match done.join() {
+                Ok(Ok(result)) if result.passed() => {
+                    info!(
+                        "{label}: the network would carry WAV again ({} of {} pings answered, {} late)",
+                        result.answered, result.sent, result.late
+                    );
+                    self.ready_since = Some(now);
+                }
+                Ok(Ok(result)) => {
+                    debug!("{label}: the network is still too slow for WAV ({result:?})");
+                    self.probe_at = now + PROBE_EVERY;
+                }
+                Ok(Err(e)) => {
+                    info!("{label}: cannot check the network ({e}); trying WAV again without");
+                    self.ready_since = Some(now);
+                }
+                Err(_) => self.ready_since = Some(now),
+            },
+            None if now >= self.probe_at => {
+                let rate = wav.bytes_per_second();
+                self.probe = thread::Builder::new()
+                    .name("probe".into())
+                    .spawn(move || probe::run(speaker, rate, PROBE_FOR))
+                    .ok();
+                if self.probe.is_none() {
+                    self.ready_since = Some(now);
+                }
+            }
+            None => {}
+        }
+        self.ready_since.is_some()
+    }
 }
 
 enum State {
@@ -1374,13 +1469,14 @@ impl RoomOutput {
             retry_at: None,
             error: None,
             claim_until: None,
-            fallback: false,
+            fallback: None,
+            fallbacks: 0,
         }
     }
 
     /// What the room is sent: the settings' encoding, or AAC after a fallback.
     fn encoding(&self, config: &Config) -> Encoding {
-        if self.fallback { config.fallback_encoding() } else { config.encoding() }
+        if self.fallback.is_some() { config.fallback_encoding() } else { config.encoding() }
     }
 
     /// Notes a failed start, tells the user once, and sets the next try.
@@ -1397,6 +1493,17 @@ impl RoomOutput {
     /// never sent to the speaker.
     fn update(&mut self, streams: &[AudioStream], sinks: Option<&[SinkInfo]>, ctx: &Ctx, now: Instant) {
         let busy = streams.iter().any(|s| s.sink == self.sink.index && !s.corked);
+        if self.fallback.as_ref().is_some_and(|f| now >= f.retry_at) && !matches!(self.state, State::Playing(_) | State::Calibrating) {
+            // Not playing: whatever plays next starts with WAV. An ear that
+            // records AAC is let go, so a new one records WAV.
+            info!("{}: trying WAV again", self.zone.name);
+            self.fallback = None;
+            self.state = match std::mem::replace(&mut self.state, State::Idle) {
+                State::Released { quiet_since, .. } => State::Released { ear: None, quiet_since },
+                State::Listening(_) => State::Idle,
+                other => other,
+            };
+        }
         if self.claim_until.is_some_and(|until| now >= until) {
             self.claim_until = None;
         }
@@ -1544,6 +1651,25 @@ impl RoomOutput {
         if self.falls_behind(&mut session, ctx, now) {
             return self.fall_back(*session, ctx, now);
         }
+        let wav = ctx.config.encoding();
+        if let Some(fallback) = &mut self.fallback
+            && fallback.ready(&session.label, session.speaker.ip, &wav, now)
+            && fallback.ready_since.is_some_and(|since| {
+                session.ear.quiet_for(now) >= SWITCH_QUIET || now >= since + SWITCH_ANYWAY
+            })
+        {
+            info!("{}: trying WAV again", session.label);
+            self.fallback = None;
+            return self.switch(*session, ctx, now);
+        }
+        if self.fallbacks > 0
+            && session.ear.encoding.format == Format::Wav
+            && session.stalls.is_empty()
+            && now.duration_since(session.started) >= FALLBACK_FORGIVEN
+        {
+            debug!("{}: WAV has kept up for a while", session.label);
+            self.fallbacks = 0;
+        }
         State::Playing(session)
     }
 
@@ -1563,17 +1689,27 @@ impl RoomOutput {
             && session.stalls.len() >= FALLBACK_STALLS
     }
 
-    /// Plays the room as AAC from now on, which needs a fraction of WAV's
+    /// Plays the room as AAC for a while, which needs a fraction of WAV's
     /// bandwidth and has more buffer.
     fn fall_back(&mut self, session: Session, ctx: &Ctx, now: Instant) -> State {
-        let label = session.label.clone();
-        warn!("{label}: the network does not keep up with WAV; switching to AAC until Klinke starts again");
+        self.fallbacks += 1;
+        let wait = fallback_retry(self.fallbacks);
+        let label = &session.label;
+        warn!(
+            "{label}: the network does not keep up with WAV; switching to AAC, and checking for WAV again in {} min",
+            wait.as_secs().div_ceil(60)
+        );
         notify(
             ctx.config,
             &format!("{label} switched to AAC"),
-            "The network did not keep up with WAV, so the sound now arrives about 0.6 s late instead of 0.2 s.",
+            "The network did not keep up with WAV, so the sound now arrives about 0.6 s late instead of 0.2 s. Klinke tries WAV again in a while.",
         );
-        self.fallback = true;
+        self.fallback = Some(Fallback::new(now + wait));
+        self.switch(session, ctx, now)
+    }
+
+    /// Ends the session and starts a new one in the room's current encoding.
+    fn switch(&mut self, session: Session, ctx: &Ctx, now: Instant) -> State {
         // The speaker is pointed at the new stream right away, so it is not stopped.
         self.end(session, ctx.server, false);
         let ear = match Ear::start(&self.sink.name, self.encoding(ctx.config), ctx.config, now) {

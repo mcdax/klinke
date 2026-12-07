@@ -44,7 +44,7 @@ pub struct EncodingConfig {
     pub mp3_bitrate: u32,
     pub sample_rate: u32,
     /// A room whose network does not keep up with WAV plays AAC instead,
-    /// until Klinke starts again.
+    /// until a check says the network would carry WAV again.
     pub fallback: bool,
 }
 
@@ -724,8 +724,8 @@ impl Config {
         line(&format!("mp3_bitrate = {}", e.mp3_bitrate));
         line("# 48000 or 44100 Hz. 44100 avoids resampling if you mostly play music.");
         line(&format!("sample_rate = {}", e.sample_rate));
-        line("# A room whose network does not keep up with WAV switches to AAC until");
-        line("# Klinke starts again.");
+        line("# A room whose network does not keep up with WAV switches to AAC, and");
+        line("# back once the network would carry WAV again.");
         line(&format!("fallback = {}", e.fallback));
         line("");
         line("[latency]");

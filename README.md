@@ -153,7 +153,7 @@ klinke config edit                            # the file, in your editor
 | `encoding.format` | `wav` | `wav`, `aac` or `mp3`; see [Formats](#formats) |
 | `encoding.aac_bitrate`, `encoding.mp3_bitrate` | 256, 320 | kbit/s |
 | `encoding.sample_rate` | 48000 | or 44100, which avoids a conversion for music |
-| `encoding.fallback` | true | a room whose network does not keep up with WAV plays AAC until Klinke starts again |
+| `encoding.fallback` | true | a room whose network does not keep up with WAV plays AAC until the network is good again |
 | `latency.mode` | `low` | `low`, `balanced` or `stable`; see [Delay](#delay) |
 | `latency.trim_ms` | not set | one fixed trim for every room, instead of the mode |
 | `latency.capture_block_ms` | 5 | sound is picked up in pieces of this length (2–100) |
@@ -236,10 +236,18 @@ and prints the URL, which is handy for testing with VLC or curl.
 | `mp3` | up to 320 kbps | ~7 s | Also played as internet radio; its buffer is not trimmed. |
 
 If the network to a room cannot keep up with WAV, Klinke notices and plays
-that room as AAC instead, until it starts again. It watches how far each
-connection falls behind the live sound; three times within ten minutes is
-enough. The control panel says so when it happens. Turn it off with
-`encoding.fallback = false`.
+that room as AAC instead. It watches how far each connection falls behind
+the live sound; three times within ten minutes is enough. The control panel
+says so when it happens.
+
+After five minutes Klinke checks once a minute whether the network would
+carry WAV again: for three seconds it sends the speaker large pings at a
+little more than WAV's rate. When nearly all come back in time, the room
+returns to WAV at the next quiet moment, such as between two songs. Each
+further fallback doubles the five minutes, up to 40; half an hour of clean
+WAV starts again from five. Where the system does not let programs ping
+(`net.ipv4.ping_group_range`), WAV is simply tried again after the wait.
+Turn all of this off with `encoding.fallback = false`.
 
 There is no raw `audio/L16` option: Sonos does not support it (see the Windows
 app's issue #32).

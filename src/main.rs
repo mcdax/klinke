@@ -10,6 +10,7 @@ mod instance;
 mod logbuf;
 mod measure;
 mod net;
+mod probe;
 mod panel;
 mod server;
 mod service;
