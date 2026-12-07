@@ -153,6 +153,7 @@ klinke config edit                            # the file, in your editor
 | `encoding.format` | `wav` | `wav`, `aac` or `mp3`; see [Formats](#formats) |
 | `encoding.aac_bitrate`, `encoding.mp3_bitrate` | 256, 320 | kbit/s |
 | `encoding.sample_rate` | 48000 | or 44100, which avoids a conversion for music |
+| `encoding.fallback` | true | a room whose network does not keep up with WAV plays AAC until Klinke starts again |
 | `latency.mode` | `low` | `low`, `balanced` or `stable`; see [Delay](#delay) |
 | `latency.trim_ms` | not set | one fixed trim for every room, instead of the mode |
 | `latency.capture_block_ms` | 5 | sound is picked up in pieces of this length (2–100) |
@@ -233,6 +234,12 @@ and prints the URL, which is handy for testing with VLC or curl.
 | `wav` (default) | ~1.5 Mbit/s | **~0.2 s** | Lossless 16-bit. Best for video and games; needs a solid network. |
 | `aac` | 64–320 kbps | ~0.6 s | Sonos plays it as internet radio. The most forgiving on weak Wi-Fi. |
 | `mp3` | up to 320 kbps | ~7 s | Also played as internet radio; its buffer is not trimmed. |
+
+If the network to a room cannot keep up with WAV, Klinke notices and plays
+that room as AAC instead, until it starts again. It watches how far each
+connection falls behind the live sound; three times within ten minutes is
+enough. The control panel says so when it happens. Turn it off with
+`encoding.fallback = false`.
 
 There is no raw `audio/L16` option: Sonos does not support it (see the Windows
 app's issue #32).
@@ -365,7 +372,8 @@ Start with `klinke doctor`, or "Check everything" on the panel's Help page.
   is also done automatically the next time it starts.
 - **Short dropouts, especially with WAV.** The trimmed buffer leaves less room
   for Wi-Fi hiccups. Choose the `balanced` delay mode, measure the room, or
-  use `aac`.
+  use `aac`. A room whose network clearly does not keep up switches to AAC
+  by itself (see [Formats](#formats)).
 - **"already running".** Only one Klinke runs at a time. For a one-off
   `stream` or `calibrate`, stop the background service first with
   `klinke stop`.

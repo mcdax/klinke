@@ -27,6 +27,19 @@ pub type Chunk = Arc<[u8]>;
 /// one 21 ms AAC frame each).
 pub const LISTENER_QUEUE: usize = 1024;
 
+/// A connection this far behind the live sound has fallen behind: the speaker
+/// keeps only a little more than this once its buffer has been trimmed.
+pub const BEHIND: Duration = Duration::from_millis(200);
+/// Every further second behind counts as another stall: a connection that
+/// keeps losing ground is not having a hiccup.
+const FURTHER_BEHIND: Duration = Duration::from_secs(1);
+/// Caught up again; the next time it falls behind counts anew.
+const CAUGHT_UP: Duration = Duration::from_millis(50);
+/// The socket's send buffer. Kept small, so that a connection that falls
+/// behind shows it in its queue rather than in the kernel. Linux doubles it:
+/// 32 KiB is about 170 ms of WAV.
+const SEND_BUFFER: usize = 16 * 1024;
+
 const MAX_REQUEST_HEAD: usize = 8 * 1024;
 const MAX_WRITE_BATCH: usize = 64 * 1024;
 
@@ -43,6 +56,8 @@ pub struct Broadcast {
     /// When a chunk last carried sound rather than silence: milliseconds
     /// after `created`, plus one; zero while there has been none.
     last_sound: AtomicU64,
+    /// Bytes published so far; changed only under the `subscribers` lock.
+    published: AtomicU64,
 }
 
 impl Broadcast {
@@ -52,6 +67,7 @@ impl Broadcast {
             capacity,
             created: Instant::now(),
             last_sound: AtomicU64::new(0),
+            published: AtomicU64::new(0),
         })
     }
 
@@ -68,16 +84,31 @@ impl Broadcast {
         }
     }
 
+    #[cfg(test)]
     pub fn subscribe(&self) -> Receiver<Chunk> {
+        self.subscribe_counted().0
+    }
+
+    /// Subscribes, and says how many bytes had been published before: the
+    /// receiver gets everything after that.
+    pub fn subscribe_counted(&self) -> (Receiver<Chunk>, u64) {
         let (tx, rx) = sync_channel(self.capacity);
-        self.lock().push(tx);
-        rx
+        let mut subscribers = self.lock();
+        subscribers.push(tx);
+        (rx, self.published.load(Ordering::SeqCst))
+    }
+
+    /// Bytes published so far.
+    pub fn published(&self) -> u64 {
+        self.published.load(Ordering::SeqCst)
     }
 
     /// Delivers a chunk. Listeners that have gone away (their receiver was
     /// dropped) are forgotten here as well.
     pub fn publish(&self, chunk: Chunk) {
-        self.lock().retain(|tx| match tx.try_send(Arc::clone(&chunk)) {
+        let mut subscribers = self.lock();
+        self.published.fetch_add(chunk.len() as u64, Ordering::SeqCst);
+        subscribers.retain(|tx| match tx.try_send(Arc::clone(&chunk)) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 warn!("Dropping a listener that stopped reading; it has to reconnect");
@@ -99,6 +130,8 @@ struct Stream {
     trim: TrimPlan,
     broadcast: Arc<Broadcast>,
     clients: AtomicUsize,
+    /// How often one of its connections fell behind the live sound.
+    stalls: AtomicU64,
     /// Set when the stream is removed; its connections then end.
     closed: AtomicBool,
 }
@@ -153,6 +186,7 @@ impl StreamServer {
             trim,
             broadcast,
             clients: AtomicUsize::new(0),
+            stalls: AtomicU64::new(0),
             closed: AtomicBool::new(false),
         });
         self.shared.streams.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone(), stream);
@@ -176,6 +210,12 @@ impl StreamServer {
 
     pub fn client_count(&self, path: &str) -> usize {
         self.shared.stream(path).map_or(0, |s| s.clients.load(Ordering::SeqCst))
+    }
+
+    /// How often the stream's connections have fallen behind the live
+    /// sound: a sign that the network to the speaker does not keep up.
+    pub fn stalls(&self, path: &str) -> u64 {
+        self.shared.stream(path).map_or(0, |s| s.stalls.load(Ordering::SeqCst))
     }
 
     pub fn shutdown(&mut self) {
@@ -378,6 +418,9 @@ impl Drop for ClientGuard<'_> {
 fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
+    if let Err(e) = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER) {
+        debug!("{peer}: could not make the send buffer smaller: {e}");
+    }
     // A client that never sends its request does not get to hold a thread.
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
@@ -405,7 +448,7 @@ fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -
             if head_only {
                 return Ok(());
             }
-            let receiver = offered.broadcast.subscribe();
+            let (receiver, published_before) = offered.broadcast.subscribe_counted();
             // Every PCM connection starts with its own header, so a speaker
             // that reconnects mid-stream still gets a valid WAV file.
             if format.is_pcm() {
@@ -417,7 +460,8 @@ fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -
             let mut trimmer = Trimmer::new(offered.encoding, offered.trim, started);
             let mut sent = 0u64;
             let stop = [&shared.stop, &offered.closed];
-            let result = forward(&mut stream, &receiver, &stop, &mut trimmer, peer, &mut sent);
+            let mut lag = Lag::new(&offered, published_before);
+            let result = forward(&mut stream, &receiver, &stop, &mut trimmer, &mut lag, peer, &mut sent);
             let seconds = started.elapsed().as_secs_f64();
             let kbps = if seconds > 0.0 { sent as f64 * 8.0 / 1000.0 / seconds } else { 0.0 };
             info!("Speaker {peer} disconnected after {seconds:.0} s ({kbps:.0} kbit/s)");
@@ -426,11 +470,73 @@ fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -
     }
 }
 
+/// How far one connection is behind the live sound: what has been published
+/// since it subscribed and has not been written to it yet.
+struct Lag<'a> {
+    stream: &'a Stream,
+    published_before: u64,
+    taken: u64,
+    bytes_per_second: u64,
+    /// Stalls counted since it was last caught up.
+    stalls: u32,
+}
+
+impl<'a> Lag<'a> {
+    fn new(stream: &'a Stream, published_before: u64) -> Self {
+        Lag {
+            stream,
+            published_before,
+            taken: 0,
+            bytes_per_second: stream.encoding.bytes_per_second().max(1),
+            stalls: 0,
+        }
+    }
+
+    /// Bytes from the queue that have been written, or skipped by the trim.
+    fn took(&mut self, bytes: u64) {
+        self.taken += bytes;
+    }
+
+    fn now(&self) -> Duration {
+        let queued = self.stream.broadcast.published().saturating_sub(self.published_before + self.taken);
+        Duration::from_millis(queued * 1000 / self.bytes_per_second)
+    }
+
+    /// Counts a stall when the connection falls behind, and another for
+    /// every further second, until it has caught up again.
+    fn check(&mut self, peer: SocketAddr) {
+        let lag = self.now();
+        if lag >= BEHIND + FURTHER_BEHIND * self.stalls {
+            while lag >= BEHIND + FURTHER_BEHIND * self.stalls {
+                self.count(peer, &format!("{} ms behind", lag.as_millis()));
+            }
+        } else if self.stalls > 0 && lag <= CAUGHT_UP {
+            debug!("{peer} has caught up");
+            self.stalls = 0;
+        }
+    }
+
+    /// A stall seen another way (a write timeout, a full queue); it counts
+    /// unless the connection was known to be behind already.
+    fn stall(&mut self, peer: SocketAddr, how: &str) {
+        if self.stalls == 0 {
+            self.count(peer, how);
+        }
+    }
+
+    fn count(&mut self, peer: SocketAddr, how: &str) {
+        info!("Speaker {peer} is falling behind ({how}); the network may not keep up");
+        self.stream.stalls.fetch_add(1, Ordering::SeqCst);
+        self.stalls += 1;
+    }
+}
+
 fn forward(
     stream: &mut TcpStream,
     receiver: &Receiver<Chunk>,
     stop: &[&AtomicBool],
     trimmer: &mut Trimmer,
+    lag: &mut Lag,
     peer: SocketAddr,
     sent: &mut u64,
 ) -> io::Result<()> {
@@ -441,11 +547,15 @@ fn forward(
                 let was_trimming = !trimmer.is_done();
                 let now = Instant::now();
                 batch.clear();
+                let mut taken = chunk.len() as u64;
                 trimmer.process(&chunk, now, &mut batch);
                 // Write whatever else is already queued in the same call.
                 while batch.len() < MAX_WRITE_BATCH {
                     match receiver.try_recv() {
-                        Ok(more) => trimmer.process(&more, now, &mut batch),
+                        Ok(more) => {
+                            taken += more.len() as u64;
+                            trimmer.process(&more, now, &mut batch);
+                        }
                         Err(_) => break,
                     }
                 }
@@ -453,13 +563,27 @@ fn forward(
                     info!("Skipped {} ms of {peer}'s start-up buffer", trimmer.skipped().as_millis());
                 }
                 if batch.is_empty() {
+                    lag.took(taken);
                     continue;
                 }
-                stream.write_all(&batch)?;
+                if let Err(e) = stream.write_all(&batch) {
+                    // A speaker that goes away closes the connection; one
+                    // that cannot take the data in time runs into the timeout.
+                    if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) {
+                        lag.stall(peer, "it took nothing for a while");
+                    }
+                    return Err(e);
+                }
                 *sent += batch.len() as u64;
+                lag.took(taken);
+                lag.check(peer);
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                // The broadcast lets go of a listener whose queue is full.
+                lag.stall(peer, "its queue ran full");
+                break;
+            }
         }
     }
     Ok(())
@@ -599,6 +723,81 @@ mod tests {
             head.push(byte[0]);
         }
         String::from_utf8(head).unwrap()
+    }
+
+    /// A WAV stream with room for a second of audio per listener, and a
+    /// connection to it that has read the head and the WAV header, so it is
+    /// subscribed. The client's receive buffer is small, so that what it does
+    /// not read stays on the server's side.
+    fn wav_listener() -> (StreamServer, String, Arc<Broadcast>, TcpStream) {
+        let broadcast = Broadcast::new(1024);
+        let server = StreamServer::start(IpAddr::V4(Ipv4Addr::LOCALHOST), 0).unwrap();
+        let path = server.add_stream(Encoding::of(Format::Wav), TrimPlan::NONE, Arc::clone(&broadcast));
+        let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        socket.set_recv_buffer_size(4096).unwrap();
+        socket.connect(&server.local_addr().into()).unwrap();
+        let mut stream: TcpStream = socket.into();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: test\r\n\r\n").unwrap();
+        read_head(&mut stream);
+        let mut header = [0u8; 44];
+        stream.read_exact(&mut header).unwrap();
+        (server, path, broadcast, stream)
+    }
+
+    /// 5 ms of 48 kHz stereo 16-bit audio.
+    fn block() -> Chunk {
+        Arc::from(&[0u8; 960][..])
+    }
+
+    #[test]
+    fn a_connection_that_falls_behind_counts_one_stall() {
+        let (server, path, broadcast, mut stream) = wav_listener();
+        // A second of audio arrives while the speaker takes nothing.
+        for _ in 0..200 {
+            broadcast.publish(block());
+        }
+        thread::sleep(Duration::from_millis(100));
+        let mut rest = vec![0u8; 200 * 960];
+        stream.read_exact(&mut rest).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while server.stalls(&path) == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(server.stalls(&path), 1, "counted once, though it was behind for several writes");
+        assert_eq!(server.client_count(&path), 1, "the connection stays");
+    }
+
+    #[test]
+    fn every_further_second_behind_counts_again() {
+        let (server, path, broadcast, mut stream) = wav_listener();
+        // Three seconds pile up: 0.2, 1.2 and 2.2 s behind are three stalls.
+        for _ in 0..600 {
+            broadcast.publish(block());
+        }
+        thread::sleep(Duration::from_millis(100));
+        let mut rest = vec![0u8; 600 * 960];
+        stream.read_exact(&mut rest).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while server.stalls(&path) < 3 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(server.stalls(&path), 3);
+    }
+
+    #[test]
+    fn a_connection_that_keeps_up_counts_none() {
+        let (server, path, broadcast, mut stream) = wav_listener();
+        let reader = thread::spawn(move || {
+            let mut got = vec![0u8; 60 * 960];
+            stream.read_exact(&mut got).unwrap();
+        });
+        for _ in 0..60 {
+            broadcast.publish(block());
+            thread::sleep(Duration::from_millis(5));
+        }
+        reader.join().unwrap();
+        assert_eq!(server.stalls(&path), 0);
     }
 
     #[test]

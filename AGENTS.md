@@ -257,6 +257,25 @@ install.sh           download the release (or build from a checkout), run setup
   whole ADTS frames (AAC) or whole 4-byte sample frames (WAV).
 - **Slow listeners.** A full queue drops the listener, which then reconnects.
   Audio is never skipped for a listener that stays, because a gap corrupts PCM.
+- **Falling behind, and the AAC fallback.** Each connection measures how far
+  it is behind the live sound: bytes published since it subscribed
+  (`Broadcast::subscribe_counted`, counted under the subscribers' lock) minus
+  bytes it has taken from its queue. The socket's send buffer is set to
+  16 KiB (Linux makes it 32, ~170 ms of WAV); otherwise the kernel
+  autotunes it to megabytes and a lagging connection looks healthy. Crossing
+  `server::BEHIND` (200 ms), a write timeout or a dropped queue counts one
+  stall per stream (`StreamServer::stalls`), and every further second behind
+  counts another; once the connection has caught up (50 ms) it starts from
+  the bottom again. Bytes count as taken only once written: counting them
+  when pulled into the batch hid up to a batch (333 ms) and made the lag
+  swing. A trimmed WAV buffer holds little more than 200 ms, so a stall is
+  roughly one audible hiccup. Three stalls within ten minutes on a WAV
+  session, or one connection 2.2 s behind, make the room fall back to AAC
+  (`RoomOutput::fall_back`): the speaker is pointed at a new AAC stream without
+  being stopped, and `RoomOutput::fallback` keeps it so until the process
+  starts again or the encoding settings change. `encoding.fallback = false`
+  turns it off. Speakers open a second connection at start and close it at
+  once; that ends in an ordinary write error, which is not a stall.
 - **Stopping.** Stop is only sent if the speaker still plays our URL. Someone
   may have picked another source, and stopping that would be rude. It uses a
   short timeout, so an unreachable speaker cannot block the exit.
@@ -351,7 +370,10 @@ curl http://127.0.0.1:14001/status
 This covers starting on sound, the fetch, the volume link (change the sink's
 volume with `pactl set-sink-volume`), release on silence, the test sound,
 live settings changes and shutdown. `curl http://127.0.0.1:14001/stop` makes
-the stand-in stop by itself, to see it started again. The panel is at the
+the stand-in stop by itself, to see it started again. `curl http://127.0.0.1:14001/slow/800`
+makes it fetch at 800 kbit/s, less than WAV needs: within about ten seconds
+the room falls back to AAC (`/status` shows `kind=audio/aac`). The stand-in
+connects again when a stream ends while it plays, as a speaker does. The panel is at the
 URL the service prints; it can be driven headlessly with any Chromium.
 
 To run such a test instance next to a Klinke that is really in use, keep

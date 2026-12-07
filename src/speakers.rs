@@ -13,7 +13,7 @@
 //! is published as a `Snapshot`, which the control panel and `klinke
 //! status` show.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr};
 use std::process::{Command as Process, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,7 +33,7 @@ use crate::audio::trim::{TrimPlan, settle_time};
 use crate::calibrate;
 use crate::config::{Config, TrimSource};
 use crate::doctor;
-use crate::format::Encoding;
+use crate::format::{Encoding, Format};
 use crate::net;
 use crate::server::{Broadcast, LISTENER_QUEUE, StreamServer};
 use crate::sonos::topology::{self, Room, Zone};
@@ -63,6 +63,10 @@ const FETCH_GRACE: Duration = Duration::from_secs(10);
 const AGAIN_MEANS_STOP: Duration = Duration::from_secs(60);
 /// How long the test sound may take to claim the speaker without sound.
 const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
+/// A WAV stream that falls behind this often within `FALLBACK_WINDOW` is
+/// switched to AAC, if the settings allow it.
+const FALLBACK_STALLS: usize = 3;
+const FALLBACK_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// What wakes the service.
 pub enum Msg {
@@ -776,6 +780,10 @@ impl Daemon {
                 if affected {
                     output.release(server, true);
                 }
+                if old.encoding != new.encoding {
+                    // New sound settings: WAV gets another chance.
+                    output.fallback = false;
+                }
                 if old.encoding != new.encoding || old.latency != new.latency {
                     output.listen_afresh();
                 }
@@ -1035,6 +1043,7 @@ impl Daemon {
             .iter()
             .map(|zone| {
                 let output = self.outputs.iter().find(|o| same_name(&o.zone.name, &zone.name));
+                let format = output.map_or(format, |o| o.encoding(config).format);
                 let enabled = self.offered(&zone.name);
                 let session = output.and_then(|o| match &o.state {
                     State::Playing(session) => Some(session),
@@ -1107,6 +1116,18 @@ impl Daemon {
                 ),
                 room: None,
                 port: Some(port),
+                fix: None,
+            });
+        }
+        for output in self.outputs.iter().filter(|o| o.fallback) {
+            notices.push(Notice {
+                code: "fallback".into(),
+                text: format!(
+                    "The network to {} did not keep up with WAV, so it plays AAC for now, about 0.6 s behind. Klinke tries WAV again when it starts again.",
+                    output.zone.name
+                ),
+                room: Some(output.zone.name.clone()),
+                port: None,
                 fix: None,
             });
         }
@@ -1234,6 +1255,9 @@ struct RoomOutput {
     /// Take the speaker without waiting for sound, as the test sound needs;
     /// forgotten again at this time.
     claim_until: Option<Instant>,
+    /// The network did not keep up with WAV: the room plays AAC until
+    /// Klinke starts again or the sound settings change.
+    fallback: bool,
 }
 
 enum State {
@@ -1264,8 +1288,7 @@ struct Ear {
 }
 
 impl Ear {
-    fn start(sink: &str, config: &Config, now: Instant) -> Result<Self> {
-        let encoding = config.encoding();
+    fn start(sink: &str, encoding: Encoding, config: &Config, now: Instant) -> Result<Self> {
         let broadcast = Broadcast::new(LISTENER_QUEUE);
         let encoder = Encoder::start(sink, encoding, config.capture_block(), Arc::clone(&broadcast))?;
         debug!("Listening for sound on {sink}");
@@ -1322,6 +1345,10 @@ struct Session {
     restarted_at: Option<Instant>,
     /// It was stopped again right after that: someone wants it quiet.
     leave_stopped: bool,
+    /// The stream's stalls counted so far, and when the recent ones were
+    /// noticed.
+    stalls_seen: u64,
+    stalls: VecDeque<Instant>,
 }
 
 /// What `RoomOutput::claim` hands over when a speaker has taken the stream.
@@ -1347,7 +1374,13 @@ impl RoomOutput {
             retry_at: None,
             error: None,
             claim_until: None,
+            fallback: false,
         }
+    }
+
+    /// What the room is sent: the settings' encoding, or AAC after a fallback.
+    fn encoding(&self, config: &Config) -> Encoding {
+        if self.fallback { config.fallback_encoding() } else { config.encoding() }
     }
 
     /// Notes a failed start, tells the user once, and sets the next try.
@@ -1369,7 +1402,7 @@ impl RoomOutput {
         }
         let may_try = self.retry_at.is_none_or(|at| now >= at);
         self.state = match std::mem::replace(&mut self.state, State::Idle) {
-            State::Idle if busy && may_try => match Ear::start(&self.sink.name, ctx.config, now) {
+            State::Idle if busy && may_try => match Ear::start(&self.sink.name, self.encoding(ctx.config), ctx.config, now) {
                 Ok(ear) => State::Listening(Box::new(ear)),
                 Err(e) => {
                     self.failed(ctx, now, &e);
@@ -1442,7 +1475,7 @@ impl RoomOutput {
         let alive = ear.as_mut().is_some_and(|ear| ear.encoder.is_running());
         let ear = match ear {
             Some(ear) if alive => ear,
-            _ => match Ear::start(&self.sink.name, ctx.config, now) {
+            _ => match Ear::start(&self.sink.name, self.encoding(ctx.config), ctx.config, now) {
                 Ok(ear) => Box::new(ear),
                 Err(e) => {
                     debug!("{}: cannot listen for sound: {e:#}", self.zone.name);
@@ -1508,7 +1541,55 @@ impl RoomOutput {
                 self.revive(&mut session, now);
             }
         }
+        if self.falls_behind(&mut session, ctx, now) {
+            return self.fall_back(*session, ctx, now);
+        }
         State::Playing(session)
+    }
+
+    /// Whether a WAV stream has fallen behind so often lately that the
+    /// network to the speaker evidently does not keep up.
+    fn falls_behind(&self, session: &mut Session, ctx: &Ctx, now: Instant) -> bool {
+        let stalls = ctx.server.stalls(&session.path);
+        while session.stalls_seen < stalls {
+            session.stalls_seen += 1;
+            session.stalls.push_back(now);
+        }
+        while session.stalls.front().is_some_and(|&at| now.duration_since(at) > FALLBACK_WINDOW) {
+            session.stalls.pop_front();
+        }
+        ctx.config.encoding.fallback
+            && session.ear.encoding.format == Format::Wav
+            && session.stalls.len() >= FALLBACK_STALLS
+    }
+
+    /// Plays the room as AAC from now on, which needs a fraction of WAV's
+    /// bandwidth and has more buffer.
+    fn fall_back(&mut self, session: Session, ctx: &Ctx, now: Instant) -> State {
+        let label = session.label.clone();
+        warn!("{label}: the network does not keep up with WAV; switching to AAC until Klinke starts again");
+        notify(
+            ctx.config,
+            &format!("{label} switched to AAC"),
+            "The network did not keep up with WAV, so the sound now arrives about 0.6 s late instead of 0.2 s.",
+        );
+        self.fallback = true;
+        // The speaker is pointed at the new stream right away, so it is not stopped.
+        self.end(session, ctx.server, false);
+        let ear = match Ear::start(&self.sink.name, self.encoding(ctx.config), ctx.config, now) {
+            Ok(ear) => ear,
+            Err(e) => {
+                self.failed(ctx, now, &e);
+                return State::Idle;
+            }
+        };
+        match self.claim(&ear, ctx) {
+            Ok(claim) => State::Playing(Box::new(Session::new(ear, claim, ctx.config, now))),
+            Err(e) => {
+                self.failed(ctx, now, &e);
+                State::Listening(Box::new(ear))
+            }
+        }
     }
 
     /// The speaker still has our stream selected but is not fetching it. If
@@ -1642,6 +1723,8 @@ impl Session {
             away_since: None,
             restarted_at: None,
             leave_stopped: false,
+            stalls_seen: 0,
+            stalls: VecDeque::new(),
         }
     }
 

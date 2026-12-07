@@ -43,6 +43,9 @@ pub struct EncodingConfig {
     pub aac_bitrate: u32,
     pub mp3_bitrate: u32,
     pub sample_rate: u32,
+    /// A room whose network does not keep up with WAV plays AAC instead,
+    /// until Klinke starts again.
+    pub fallback: bool,
 }
 
 impl Default for EncodingConfig {
@@ -52,6 +55,7 @@ impl Default for EncodingConfig {
             aac_bitrate: DEFAULT_AAC_BITRATE,
             mp3_bitrate: DEFAULT_MP3_BITRATE,
             sample_rate: DEFAULT_SAMPLE_RATE,
+            fallback: true,
         }
     }
 }
@@ -466,6 +470,15 @@ impl Config {
         }
     }
 
+    /// What a room plays when its network does not keep up with WAV.
+    pub fn fallback_encoding(&self) -> Encoding {
+        Encoding {
+            format: Format::Aac,
+            bitrate: Some(self.encoding.aac_bitrate),
+            sample_rate: self.encoding.sample_rate,
+        }
+    }
+
     /// Sets the format and, if given, that format's bitrate, as the command
     /// line does.
     pub fn override_encoding(&mut self, format: Option<Format>, bitrate: Option<u32>, sample_rate: Option<u32>) -> Result<()> {
@@ -711,6 +724,9 @@ impl Config {
         line(&format!("mp3_bitrate = {}", e.mp3_bitrate));
         line("# 48000 or 44100 Hz. 44100 avoids resampling if you mostly play music.");
         line(&format!("sample_rate = {}", e.sample_rate));
+        line("# A room whose network does not keep up with WAV switches to AAC until");
+        line("# Klinke starts again.");
+        line(&format!("fallback = {}", e.fallback));
         line("");
         line("[latency]");
         line("# How much of a speaker's start-up buffer is skipped to cut the delay:");

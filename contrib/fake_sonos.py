@@ -9,6 +9,8 @@ Usage: fake_sonos.py PORT NAME LOGFILE [SINK]
 `curl http://127.0.0.1:PORT/status` says what it is doing, and
 `curl http://127.0.0.1:PORT/stop` makes it stop by itself, as a real speaker
 does when its buffer runs dry or someone presses stop on it.
+`curl http://127.0.0.1:PORT/slow/800` makes it fetch at most 800 kbit/s, like
+a speaker on a weak network; `/slow/0` lifts that again.
 
 With SINK it also plays what it fetches (WAV only) into that output, through
 a 400 ms start-up buffer that it never refills, much like the real thing. Make SINK a null sink and nothing is heard, yet a "microphone" on its
@@ -25,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT, NAME, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 PLAY_INTO = sys.argv[4] if len(sys.argv) > 4 else None
 UUID = f"RINCON_FAKE{PORT}"
-state = {"uri": "", "volume": 20, "mute": 0, "playing": False, "bytes": 0, "connections": 0, "first": b""}
+state = {"uri": "", "volume": 20, "mute": 0, "playing": False, "bytes": 0, "connections": 0, "first": b"", "kbps": 0, "kind": ""}
 lock = threading.Lock()
 
 def log(text):
@@ -33,13 +35,23 @@ def log(text):
         f.write(f"{time.strftime('%H:%M:%S')} {text}\n")
 
 def fetch(uri, generation):
+    # Like a speaker, it connects again when the stream ends while it plays.
+    while True:
+        fetch_once(uri, generation)
+        if not (state["playing"] and state["generation"] == generation):
+            break
+        time.sleep(0.5)
+
+def fetch_once(uri, generation):
     url = re.sub(r"^x-rincon-mp3radio://", "http://", uri)
     try:
         with urllib.request.urlopen(url, timeout=10) as response:
             with lock:
                 state["connections"] += 1
             kind = response.headers.get("Content-Type")
+            state["kind"] = kind
             log(f"FETCH connected {response.status} {kind}")
+            since, fetched = time.monotonic(), 0
             player = None
             held = b""          # the start-up buffer, until playback begins
             started = False
@@ -52,6 +64,12 @@ def fetch(uri, generation):
                     state["bytes"] += len(chunk)
                     if first:
                         state["first"] = chunk[:64]
+                fetched += len(chunk)
+                if state["kbps"]:
+                    # A weak network: no faster than this on average.
+                    time.sleep(max(0.0, since + fetched * 8 / 1000 / state["kbps"] - time.monotonic()))
+                else:
+                    since, fetched = time.monotonic(), 0
                 if first and PLAY_INTO and kind == "audio/wav" and len(chunk) == 44:
                     rate = struct.unpack("<I", chunk[24:28])[0]
                     prebuffer = rate * 4 * 4 // 10   # 0.4 s of 16-bit stereo
@@ -140,7 +158,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/stop":
             state["playing"] = False
             log("STOPPED BY ITSELF")
-        info = f"playing={state['playing']} bytes={state['bytes']} connections={state['connections']} volume={state['volume']} mute={state['mute']} first={state['first'][:16].hex()}"
+        if self.path.startswith("/slow/"):
+            state["kbps"] = int(self.path.rsplit("/", 1)[1] or 0)
+            log(f"SLOW {state['kbps']} kbit/s")
+        info = f"playing={state['playing']} kind={state['kind']} kbps={state['kbps']} bytes={state['bytes']} connections={state['connections']} volume={state['volume']} mute={state['mute']} first={state['first'][:16].hex()}"
         data = info.encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))

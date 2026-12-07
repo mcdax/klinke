@@ -133,6 +133,16 @@ pub struct Encoding {
 }
 
 impl Encoding {
+    /// How many bytes one second of the stream takes, roughly for the
+    /// compressed formats.
+    pub fn bytes_per_second(&self) -> u64 {
+        match (self.format, self.bitrate) {
+            (Format::Wav, _) => u64::from(self.sample_rate) * PCM_FRAME_BYTES as u64,
+            (_, Some(kbps)) => u64::from(kbps) * 1000 / 8,
+            (_, None) => 32_000,
+        }
+    }
+
     pub fn describe(&self) -> String {
         let khz = if self.sample_rate.is_multiple_of(1000) {
             format!("{} kHz", self.sample_rate / 1000)
@@ -207,6 +217,13 @@ impl Encoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_per_second() {
+        assert_eq!(Encoding::of(Format::Wav).bytes_per_second(), 192_000);
+        assert_eq!(Encoding::new(Format::Wav, None, 44_100).unwrap().bytes_per_second(), 176_400);
+        assert_eq!(Encoding::of(Format::Aac).bytes_per_second(), 32_000);
+    }
 
     #[test]
     fn content_types_match_what_sonos_decodes() {
