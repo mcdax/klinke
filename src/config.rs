@@ -1005,8 +1005,9 @@ mod tests {
         assert_eq!(config.latency.trim_ms, None);
         assert_eq!(config.get("latency.trim_ms").unwrap(), "(not set)");
         config.unset("latency.trim_ms").unwrap();
+        config.set("encoding.format", "aac").unwrap();
         config.unset("encoding.format").unwrap();
-        assert_eq!(config.encoding.format, Format::Aac);
+        assert_eq!(config.encoding.format, Format::Wav);
         config.unset("rooms.Küche").unwrap();
         assert!(config.room("Küche").is_none());
         assert!(config.unset("encoding.nothing").is_err());

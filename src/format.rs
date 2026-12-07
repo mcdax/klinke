@@ -22,11 +22,11 @@ pub const DEFAULT_MP3_BITRATE: u32 = 320;
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     /// AAC-LC in ADTS frames. Sonos plays it as internet radio; the most forgiving choice.
-    #[default]
     Aac,
     /// MP3, also played as internet radio.
     Mp3,
     /// Lossless 16-bit PCM in a streaming WAV container (about 1.5 Mbit/s, less Sonos buffering).
+    #[default]
     Wav,
 }
 

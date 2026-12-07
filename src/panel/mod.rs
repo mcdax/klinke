@@ -483,7 +483,7 @@ mod tests {
         assert_eq!(status, 200, "{body}");
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["snapshot"]["phase"], "starting");
-        assert_eq!(state["format"], "aac");
+        assert_eq!(state["format"], "wav");
 
         let (status, body) = send(&panel, "GET", "/api/config", &[], "");
         assert_eq!(status, 200);

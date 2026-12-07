@@ -8,6 +8,10 @@ the volume keys control it. Klinke runs in the background and comes with
 a control panel in the browser for the rooms, the delay and every other
 setting.
 
+It is quick: the sound reaches the room about a quarter of a second after
+the PC plays it, soon enough for videos. The other ways to get a Linux PC's sound onto Sonos measured twice that or more;
+see [Compared with other ways](#compared-with-other-ways).
+
 ## Quick start
 
 **1. Install.** One line, on any distribution, without root and without a
@@ -146,7 +150,7 @@ klinke config edit                            # the file, in your editor
 
 | Option | Default | What it does |
 |---|---|---|
-| `encoding.format` | `aac` | `wav`, `aac` or `mp3`; see [Formats](#formats) |
+| `encoding.format` | `wav` | `wav`, `aac` or `mp3`; see [Formats](#formats) |
 | `encoding.aac_bitrate`, `encoding.mp3_bitrate` | 256, 320 | kbit/s |
 | `encoding.sample_rate` | 48000 | or 44100, which avoids a conversion for music |
 | `latency.mode` | `low` | `low`, `balanced` or `stable`; see [Delay](#delay) |
@@ -226,8 +230,8 @@ and prints the URL, which is handy for testing with VLC or curl.
 
 | Format | Bandwidth | Delay | Notes |
 |---|---|---|---|
-| `wav` | ~1.5 Mbit/s | **~0.2 s** | Lossless 16-bit. Best for video and games; needs a solid network. |
-| `aac` (default) | 64–320 kbps | ~0.6 s | Sonos plays it as internet radio. The most forgiving on weak Wi-Fi. |
+| `wav` (default) | ~1.5 Mbit/s | **~0.2 s** | Lossless 16-bit. Best for video and games; needs a solid network. |
+| `aac` | 64–320 kbps | ~0.6 s | Sonos plays it as internet radio. The most forgiving on weak Wi-Fi. |
 | `mp3` | up to 320 kbps | ~7 s | Also played as internet radio; its buffer is not trimmed. |
 
 There is no raw `audio/L16` option: Sonos does not support it (see the Windows
@@ -265,6 +269,23 @@ chooses how close to the limit to go:
 | `low` | the room's measured trim, else the default | the shortest delay |
 | `balanced` | 100 ms (WAV) or 300 ms (AAC) less | the sound sometimes drops out |
 | `stable` | none | nothing else helps; the delay is the untrimmed one |
+
+### Compared with other ways
+
+The same Sonos One pair, measured the same way: beeps into each program's
+sound output, a microphone in the room, two or three runs each.
+
+| Way | Delay |
+|---|---|
+| Klinke, `wav` | **0.24 s** |
+| [sinkrill](https://github.com/amoshydra/sinkrill) 0.4.0, as it comes | 0.51 s |
+| PipeWire's AirPlay output, `raop.latency.ms = 300` | 0.57 s |
+| PipeWire's AirPlay output, as it comes | 1.8 s |
+
+Programs that send MP3 as internet radio take longer still;
+[sonos-linux](https://github.com/LuisEGR/sonos-linux) gives 2–5 s for itself.
+PipeWire's AirPlay discovery also missed one of four speakers here, and its
+first run stayed silent. Other speakers and networks will give other numbers.
 
 ### Measuring a room
 

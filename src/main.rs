@@ -211,7 +211,7 @@ struct CalibrateArgs {
 /// Options that override the settings for this run.
 #[derive(Args)]
 struct EncodingArgs {
-    /// Audio format sent to Sonos [default: from the settings, at first aac]
+    /// Audio format sent to Sonos [default: from the settings, at first wav]
     #[arg(short, long, value_enum)]
     format: Option<Format>,
     /// Bitrate in kbps (aac 64-320, default 256; mp3 default 320)
