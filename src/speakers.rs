@@ -31,7 +31,7 @@ use crate::audio::routing::{self, AudioStream, OutputSink, ROOM_SINK_PREFIX, Sin
 use crate::audio::tone;
 use crate::audio::trim::{TrimPlan, settle_time};
 use crate::calibrate;
-use crate::config::{Config, TrimSource};
+use crate::config::{Config, DelayMode, TrimSource};
 use crate::doctor;
 use crate::format::{Encoding, Format};
 use crate::net;
@@ -62,6 +62,14 @@ const FETCH_GRACE: Duration = Duration::from_secs(10);
 /// A speaker that is stopped again this soon after being started again was
 /// stopped by a person.
 const AGAIN_MEANS_STOP: Duration = Duration::from_secs(60);
+/// A speaker that stops by itself this soon after it started has run out of
+/// buffer: the trim was too deep for it, and is lowered.
+const EARLY_STOP: Duration = Duration::from_secs(3 * 60);
+/// At most this many times in a row the trim is lowered, until a stream
+/// lasts past `EARLY_STOP` or the playback ends.
+const BACKOFF_LIMIT: u32 = 3;
+/// How long the panel says that a room's trim was lowered.
+const LOWERED_SHOWN: Duration = Duration::from_secs(60 * 60);
 /// How long the test sound may take to claim the speaker without sound.
 const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
 /// A WAV stream that falls behind this often within `FALLBACK_WINDOW` is
@@ -632,8 +640,36 @@ impl Daemon {
                     output.update(&self.streams, fresh.then_some(self.sinks.as_slice()), &ctx, now);
                 }
             }
+            self.save_lowered();
         }
         self.publish();
+    }
+
+    /// Saves the trims that rooms lowered because their speaker ran dry, so
+    /// that they start right the next time. The settings in use change the
+    /// same way, so this restarts nothing.
+    fn save_lowered(&mut self) {
+        let lowered: Vec<(String, Format, Duration)> = self
+            .outputs
+            .iter_mut()
+            .filter_map(|o| o.lowered.take())
+            .map(|l| (l.room, l.format, l.stored))
+            .collect();
+        if lowered.is_empty() {
+            return;
+        }
+        let change = |config: &mut Config| {
+            for (room, format, trim) in &lowered {
+                config.room_mut(room).set_trim(*format, Some(*trim));
+            }
+        };
+        if let Err(e) = self.shared.update(|config| {
+            change(config);
+            Ok(())
+        }) {
+            warn!("Could not save the lowered trim; it is used until Klinke restarts: {e:#}");
+        }
+        change(&mut self.config);
     }
 
     /// Reads the sound server's streams, outputs and default output.
@@ -1163,6 +1199,18 @@ impl Daemon {
                 fix: None,
             });
         }
+        for output in self.outputs.iter().filter(|o| o.lowered_at.is_some_and(|at| at.elapsed() < LOWERED_SHOWN)) {
+            notices.push(Notice {
+                code: "trim-lowered".into(),
+                text: format!(
+                    "The speaker in {} stopped right after the start, so Klinke now skips less of its buffer there; the sound arrives a little later.",
+                    output.zone.name
+                ),
+                room: Some(output.zone.name.clone()),
+                port: None,
+                fix: None,
+            });
+        }
         for output in &self.outputs {
             if let State::Playing(session) = &output.state
                 && session.warned
@@ -1223,6 +1271,18 @@ impl Daemon {
 
 /// Everything a running stream depends on. If it differs after the settings
 /// changed, the stream has to start again.
+/// After a speaker ran dry with `trim`: the trim to use instead, and the
+/// room value that gives it with these settings. None if the trim is not
+/// the room's own or the built-in one, or there is nothing left to lower.
+fn backed_off(config: &Config, format: Format, trim: Duration, source: TrimSource) -> Option<(Duration, Duration)> {
+    if !matches!(source, TrimSource::Room | TrimSource::Default) || trim.is_zero() {
+        return None;
+    }
+    let lower = trim.saturating_sub(format.trim_step());
+    let margin = if config.latency.mode == DelayMode::Balanced { format.balanced_margin() } else { Duration::ZERO };
+    Some((lower, lower + margin))
+}
+
 fn stream_settings(config: &Config, room: &str, coordinator: &str) -> impl PartialEq {
     (
         config.encoding.clone(),
@@ -1292,6 +1352,24 @@ struct RoomOutput {
     fallback: Option<Fallback>,
     /// Fallbacks lately, which make the next wait for WAV longer.
     fallbacks: u32,
+    /// The speaker ran dry right after the start, and the room's trim was
+    /// lowered: used until the service has saved it to the settings.
+    lowered: Option<Lowered>,
+    /// Lowered in a row, without a stream lasting since.
+    backoffs: u32,
+    /// When the trim was last lowered, for the panel.
+    lowered_at: Option<Instant>,
+}
+
+/// A trim lowered because the speaker ran dry.
+struct Lowered {
+    /// The room it is filed under: the coordinator's, as for any trim.
+    room: String,
+    format: Format,
+    /// The trim to use now.
+    trim: Duration,
+    /// The room value that gives it with the delay mode in use.
+    stored: Duration,
 }
 
 /// A room playing AAC because its network did not keep up with WAV.
@@ -1472,6 +1550,9 @@ impl RoomOutput {
             claim_until: None,
             fallback: None,
             fallbacks: 0,
+            lowered: None,
+            backoffs: 0,
+            lowered_at: None,
         }
     }
 
@@ -1606,6 +1687,7 @@ impl RoomOutput {
         let idle = ctx.config.idle() + if trimmed { session.delay } else { session.untrimmed_delay };
         if session.no_streams_since.is_some_and(|since| now.duration_since(since) >= idle) {
             info!("{}: nothing playing any more; releasing the speaker", session.label);
+            self.backoffs = 0;
             self.end(*session, ctx.server, true);
             return State::Idle;
         }
@@ -1620,6 +1702,7 @@ impl RoomOutput {
         // while: give the speaker back, and keep listening for sound.
         if session.ear.quiet_for(now) >= idle {
             info!("{}: silent for a while; releasing the speaker until there is sound again", session.label);
+            self.backoffs = 0;
             let ear = self.unplug(*session, ctx.server, true);
             return State::Listening(Box::new(ear.afresh(now)));
         }
@@ -1646,7 +1729,9 @@ impl RoomOutput {
                     let ear = self.unplug(*session, ctx.server, false);
                     return State::Released { ear: Some(Box::new(ear)), quiet_since: None };
                 }
-                self.revive(&mut session, now);
+                if self.revive(&mut session, ctx, now) {
+                    return self.back_off(*session, ctx, now);
+                }
             }
         }
         if self.falls_behind(&mut session, ctx, now) {
@@ -1670,6 +1755,9 @@ impl RoomOutput {
         {
             debug!("{}: WAV has kept up for a while", session.label);
             self.fallbacks = 0;
+        }
+        if self.backoffs > 0 && now.duration_since(session.started) >= EARLY_STOP {
+            self.backoffs = 0;
         }
         State::Playing(session)
     }
@@ -1709,6 +1797,35 @@ impl RoomOutput {
         self.switch(session, ctx, now)
     }
 
+    /// The speaker ran out of buffer right after the start: the trim was too
+    /// deep for it. Lowers it a step, has the service save that for the
+    /// room, and starts the speaker again.
+    fn back_off(&mut self, session: Session, ctx: &Ctx, now: Instant) -> State {
+        let format = session.ear.encoding.format;
+        let Some((trim, stored)) = backed_off(ctx.config, format, session.trim, session.trim_source) else {
+            return State::Playing(Box::new(session));
+        };
+        self.backoffs += 1;
+        let label = &session.label;
+        let delay = format.untrimmed_delay().saturating_sub(trim);
+        warn!(
+            "{label}: the speaker stopped soon after the start, so the trim was too deep for it; trimming {} ms instead of {} ms from now on",
+            trim.as_millis(),
+            session.trim.as_millis()
+        );
+        notify(
+            ctx.config,
+            &format!("{label}: a little more delay"),
+            &format!(
+                "The speaker stopped right after the start, so Klinke now skips less of its buffer. The sound arrives about {:.1} s late.",
+                delay.as_secs_f64()
+            ),
+        );
+        self.lowered = Some(Lowered { room: session.speaker.name.clone(), format, trim, stored });
+        self.lowered_at = Some(now);
+        self.switch(session, ctx, now)
+    }
+
     /// Ends the session and starts a new one in the room's current encoding.
     fn switch(&mut self, session: Session, ctx: &Ctx, now: Instant) -> State {
         // The speaker is pointed at the new stream right away, so it is not stopped.
@@ -1738,27 +1855,36 @@ impl RoomOutput {
     /// two look alike, so it is started again once; if it is stopped again
     /// within a minute, that was a person, and it is left alone until
     /// something new plays.
-    fn revive(&self, session: &mut Session, now: Instant) {
+    ///
+    /// Within a few minutes of the start, though, the trim was simply too
+    /// deep for this speaker: then this says so, and the caller lowers it.
+    fn revive(&self, session: &mut Session, ctx: &Ctx, now: Instant) -> bool {
         let sound_lately = session.ear.quiet_for(now) < Duration::from_secs(3);
         if session.leave_stopped || !sound_lately {
-            return;
+            return false;
         }
         match control::transport_state(&session.speaker).as_deref() {
             Ok("STOPPED") => {}
             // Paused by someone, or busy connecting: not ours to touch.
             Ok(state) => {
                 debug!("{} is {state}; waiting for it", session.label);
-                return;
+                return false;
             }
             Err(e) => {
                 debug!("{}: could not ask what it is doing: {e:#}", session.label);
-                return;
+                return false;
             }
+        }
+        if now.duration_since(session.started) < EARLY_STOP
+            && self.backoffs < BACKOFF_LIMIT
+            && backed_off(ctx.config, session.ear.encoding.format, session.trim, session.trim_source).is_some()
+        {
+            return true;
         }
         if session.restarted_at.is_some_and(|at| now.duration_since(at) < AGAIN_MEANS_STOP) {
             info!("{} was stopped again; leaving it alone until something new plays", session.label);
             session.leave_stopped = true;
-            return;
+            return false;
         }
         info!("{} has stopped although there is sound to play; starting it again", session.label);
         session.restarted_at = Some(now);
@@ -1766,6 +1892,7 @@ impl RoomOutput {
         if let Err(e) = control::set_uri_and_play(&session.speaker, &session.url, format, &session.title) {
             warn!("{}: could not start it again: {e:#}", session.label);
         }
+        false
     }
 
     /// Has the room's speaker, or its group's, take the stream.
@@ -1776,6 +1903,10 @@ impl RoomOutput {
 
         let encoding = ear.encoding;
         let (trim, trim_source) = config.trim(None, Some(&speaker.name), encoding.format);
+        let (trim, trim_source) = match &self.lowered {
+            Some(lowered) if lowered.format == encoding.format && lowered.trim < trim => (lowered.trim, TrimSource::Room),
+            _ => (trim, trim_source),
+        };
         let local = match config.fixed_address() {
             Some(address) => IpAddr::V4(address),
             None => net::local_ip_for(speaker.ip)?,
@@ -1978,6 +2109,39 @@ mod tests {
         assert!(json.contains("\"state\":\"connecting\""), "{json}");
         assert_eq!(serde_json::from_str::<Snapshot>(&json).unwrap(), snapshot);
         assert_eq!(snapshot.rooms[0].player().unwrap().url("/x"), "http://192.168.1.5:1400/x");
+    }
+
+    #[test]
+    fn a_speaker_that_ran_dry_gets_less_trimmed() {
+        let mut config = Config::default();
+        config.latency.mode = DelayMode::Low;
+
+        // The built-in 300 ms becomes 250 ms, saved as such.
+        let (trim, source) = config.trim(None, Some("Schlafzimmer"), Format::Wav);
+        assert_eq!(source, TrimSource::Default);
+        let (lower, stored) = backed_off(&config, Format::Wav, trim, source).unwrap();
+        assert_eq!((lower, stored), (Duration::from_millis(250), Duration::from_millis(250)));
+        config.room_mut("Schlafzimmer").set_trim(Format::Wav, Some(stored));
+        assert_eq!(config.trim(None, Some("schlafzimmer"), Format::Wav), (lower, TrimSource::Room));
+
+        // AAC goes down in bigger steps, and nothing goes below zero.
+        let aac = backed_off(&config, Format::Aac, Duration::from_millis(100), TrimSource::Room).unwrap();
+        assert_eq!(aac.0, Duration::ZERO);
+        assert!(backed_off(&config, Format::Wav, Duration::ZERO, TrimSource::Room).is_none());
+
+        // A trim from the command line or the fixed setting is the user's: left alone.
+        for source in [TrimSource::Flag, TrimSource::Fixed, TrimSource::Off, TrimSource::Unsupported] {
+            assert!(backed_off(&config, Format::Wav, Duration::from_millis(300), source).is_none());
+        }
+
+        // "balanced" takes its margin off the room value, so the saved value
+        // keeps that margin and gives the lowered trim.
+        config.latency.mode = DelayMode::Balanced;
+        let (trim, source) = config.trim(None, Some("Küche"), Format::Wav);
+        let (lower, stored) = backed_off(&config, Format::Wav, trim, source).unwrap();
+        config.room_mut("Küche").set_trim(Format::Wav, Some(stored));
+        assert_eq!(config.trim(None, Some("Küche"), Format::Wav), (lower, TrimSource::Room));
+        assert_eq!(lower, trim - Duration::from_millis(50));
     }
 
     #[test]

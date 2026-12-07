@@ -109,6 +109,11 @@ Your settings stay in `~/.config/klinke`.
   again once. That happens after a long while with a much-shortened delay,
   when the speaker's buffer finally runs dry. If someone stops it again within
   a minute, it is left alone until something new plays.
+- **A speaker that stops right after the start** buffers less than the trim
+  assumed. Klinke then skips less of that room's buffer (50 ms less for WAV,
+  250 ms for AAC), starts it again at once and saves the new value as the
+  room's trim, so it starts right the next time. That repeats up to three
+  times in a row; the panel and a notification say so.
 - **Groups:** if the room is grouped with others in the Sonos app at the
   time, the whole group plays.
 - **Another source:** if someone picks another source on the speaker,
@@ -172,7 +177,7 @@ klinke config edit                            # the file, in your editor
 | `calibrate.mic` | default input | the microphone for measuring |
 | `rooms.NAME.enabled` | true | offer the room as an output |
 | `rooms.NAME.max_volume` | `volume.max` | the room's own loudest volume |
-| `rooms.NAME.trim_wav_ms`, `…trim_aac_ms` | built in | the room's trim, as measured |
+| `rooms.NAME.trim_wav_ms`, `…trim_aac_ms` | built in | the room's trim, as measured, or lowered after the speaker stopped right after the start |
 
 `volume.max` is worth a look: with 60, the PC's slider at 100 % is Sonos
 volume 60, so a slip on the volume keys cannot get loud.
@@ -285,6 +290,15 @@ chooses how close to the limit to go:
 | `low` | the room's measured trim, else the default | the shortest delay |
 | `balanced` | 100 ms (WAV) or 300 ms (AAC) less | the sound sometimes drops out |
 | `stable` | none | nothing else helps; the delay is the untrimmed one |
+
+A speaker with a smaller buffer than the trim assumes stops by itself within
+seconds. A Sonos Beam did so with 200 ms and 300 ms, and played on with 100 ms.
+When a speaker stops within three minutes of the start, Klinke takes that as
+a trim too deep for it and lowers the room's trim a step, as described under
+[Everyday use](#everyday-use). It only ever lowers it; to go closer to the
+limit again, measure the room. A trim from `--trim` or `latency.trim_ms` is
+left as it is. Someone pressing stop on the speaker in those first minutes
+looks the same, and also costs one step.
 
 ### Compared with other ways
 

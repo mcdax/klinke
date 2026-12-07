@@ -794,7 +794,8 @@ impl Config {
         line("# Settings per room go into [rooms.\"Name\"], with the name `klinke scan` shows:");
         line("#   enabled       offer the room as a sound output (true if not given)");
         line("#   max_volume    the Sonos volume that 100 % on this PC stands for in this room");
-        line("#   trim_wav_ms   the room's trim for wav, as found by `klinke calibrate`");
+        line("#   trim_wav_ms   the room's trim for wav, as found by `klinke calibrate`,");
+        line("#                 or lowered by Klinke when the speaker stopped right after the start");
         line("#   trim_aac_ms   the same for aac");
         for (name, room) in &self.rooms {
             line("");

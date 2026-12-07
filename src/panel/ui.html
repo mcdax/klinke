@@ -351,6 +351,7 @@ en: {
   "sending": "Sending {encoding} on port {port}.",
   "notice.firewall": "{room} was told to play but is not fetching the sound. A firewall on this PC is the usual reason. Allow the speakers in:",
   "notice.firewallUnknown": "{room} was told to play but is not fetching the sound. If a firewall is active on this PC, it has to allow incoming TCP on port {port}. Also check that the PC and the speaker are on the same network.",
+  "notice.trim-lowered": "The speaker in {room} stopped right after the start, so Klinke now skips less of its buffer there. The sound arrives a little later; the room keeps the new value.",
   "notice.fallback": "The network to {room} did not keep up with WAV, so it plays AAC for now, about 0.6 s behind. Klinke tries WAV again in a while.",
   "notice.port": "Port {wanted} was in use, so the speakers fetch from port {port} for now. A firewall may not let that through. Free the port or choose another one in the settings.",
   "settings.title": "Settings",
@@ -462,6 +463,7 @@ de: {
   "sending": "Gesendet wird {encoding} über Port {port}.",
   "notice.firewall": "{room} soll spielen, holt den Ton aber nicht ab. Meist liegt das an einer Firewall auf diesem PC. So lässt du die Lautsprecher durch:",
   "notice.firewallUnknown": "{room} soll spielen, holt den Ton aber nicht ab. Falls auf diesem PC eine Firewall läuft, muss sie eingehendes TCP auf Port {port} erlauben. Prüfe auch, ob PC und Lautsprecher im selben Netzwerk sind.",
+  "notice.trim-lowered": "Der Lautsprecher in {room} hat kurz nach dem Start abgebrochen. Klinke überspringt dort jetzt weniger von seinem Puffer, der Ton kommt etwas später an. Der Raum behält den neuen Wert.",
   "notice.fallback": "Das Netz zu {room} kam mit WAV nicht hinterher, deshalb spielt der Raum vorerst AAC, etwa 0,6 s verzögert. Klinke versucht es nach einer Weile wieder mit WAV.",
   "notice.port": "Port {wanted} war belegt, deshalb holen die Lautsprecher den Ton vorerst über Port {port}. Eine Firewall lässt das womöglich nicht durch. Gib den Port frei oder wähle in den Einstellungen einen anderen.",
   "settings.title": "Einstellungen",
@@ -790,6 +792,9 @@ function renderNotices(snapshot) {
     if (notice.code === "firewall") {
       return h("div", { class: "notice" }, h("p", {}, t(notice.fix ? "notice.firewall" : "notice.firewallUnknown", { room: notice.room, port: notice.port }),
         notice.fix && h("br"), notice.fix && h("code", {}, notice.fix)));
+    }
+    if (notice.code === "trim-lowered") {
+      return h("div", { class: "notice" }, h("p", {}, t("notice.trim-lowered", { room: notice.room })));
     }
     if (notice.code === "fallback") {
       return h("div", { class: "notice" }, h("p", {}, t("notice.fallback", { room: notice.room })));

@@ -109,6 +109,15 @@ impl Format {
         }
     }
 
+    /// How much less to trim after a speaker ran dry with the trim.
+    pub fn trim_step(self) -> Duration {
+        match self {
+            Format::Wav => Duration::from_millis(50),
+            Format::Aac => Duration::from_millis(250),
+            Format::Mp3 => Duration::ZERO,
+        }
+    }
+
     /// The delay a listener gets when nothing is trimmed, for estimates
     /// shown to the user (measured on a Sonos One pair).
     pub fn untrimmed_delay(self) -> Duration {
