@@ -68,7 +68,8 @@ const EARLY_STOP: Duration = Duration::from_secs(3 * 60);
 /// At most this many times in a row the trim is lowered, until a stream
 /// lasts past `EARLY_STOP` or the playback ends.
 const BACKOFF_LIMIT: u32 = 6;
-/// How long the panel says that a room's trim was lowered.
+/// How long the panel says that a room's trim was lowered, or that the PC
+/// dropped sound.
 const LOWERED_SHOWN: Duration = Duration::from_secs(60 * 60);
 /// How long the test sound may take to claim the speaker without sound.
 const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
@@ -1211,6 +1212,18 @@ impl Daemon {
                 fix: None,
             });
         }
+        for output in self.outputs.iter().filter(|o| o.starved_at.is_some_and(|at| at.elapsed() < LOWERED_SHOWN)) {
+            notices.push(Notice {
+                code: "pc-dropouts".into(),
+                text: format!(
+                    "The speaker in {} stopped because this PC was too busy to deliver the sound in time. Klinke started it again; its delay is unchanged.",
+                    output.zone.name
+                ),
+                room: Some(output.zone.name.clone()),
+                port: None,
+                fix: None,
+            });
+        }
         for output in &self.outputs {
             if let State::Playing(session) = &output.state
                 && session.warned
@@ -1355,10 +1368,14 @@ struct RoomOutput {
     /// The speaker ran dry right after the start, and the room's trim was
     /// lowered: used until the service has saved it to the settings.
     lowered: Option<Lowered>,
-    /// Lowered in a row, without a stream lasting since.
+    /// Started over in a row after the speaker ran dry right after the start,
+    /// with or without a lower trim, and without a stream lasting since.
     backoffs: u32,
     /// When the trim was last lowered, for the panel.
     lowered_at: Option<Instant>,
+    /// When the speaker last ran dry because the PC dropped sound, for the
+    /// panel.
+    starved_at: Option<Instant>,
 }
 
 /// A trim lowered because the speaker ran dry.
@@ -1523,6 +1540,10 @@ struct Session {
     /// noticed.
     stalls_seen: u64,
     stalls: VecDeque<Instant>,
+    /// What the recording lacked when the session started, and when the
+    /// speaker last went away.
+    missing_before: Duration,
+    missing_when_gone: Duration,
 }
 
 /// What `RoomOutput::claim` hands over when a speaker has taken the stream.
@@ -1553,6 +1574,7 @@ impl RoomOutput {
             lowered: None,
             backoffs: 0,
             lowered_at: None,
+            starved_at: None,
         }
     }
 
@@ -1721,6 +1743,14 @@ impl RoomOutput {
         } else {
             // The speaker was listening and has gone. It normally comes back
             // within a second or two.
+            if session.away_since.is_none() {
+                session.missing_when_gone = session.ear.broadcast.missing();
+                debug!(
+                    "{} went away; {} ms of sound missing since the start",
+                    session.label,
+                    session.missing_when_gone.saturating_sub(session.missing_before).as_millis()
+                );
+            }
             let since = *session.away_since.get_or_insert(now);
             if now.duration_since(since) >= AWAY_GRACE {
                 session.away_since = Some(now);
@@ -1730,7 +1760,10 @@ impl RoomOutput {
                     return State::Released { ear: Some(Box::new(ear)), quiet_since: None };
                 }
                 if self.revive(&mut session, ctx, now) {
-                    return self.back_off(*session, ctx, now);
+                    return match session.starved() {
+                        Some(lost) => self.start_over(*session, lost, ctx, now),
+                        None => self.back_off(*session, ctx, now),
+                    };
                 }
             }
         }
@@ -1826,6 +1859,28 @@ impl RoomOutput {
         self.switch(session, ctx, now)
     }
 
+    /// The speaker ran out of buffer right after the start because the PC
+    /// dropped sound. The trim is not to blame and stays; a new session
+    /// fills the buffer again.
+    fn start_over(&mut self, session: Session, lost: Duration, ctx: &Ctx, now: Instant) -> State {
+        self.backoffs += 1;
+        let label = &session.label;
+        warn!(
+            "{label}: the speaker stopped because this PC dropped {} ms of sound; starting it again with the same trim",
+            lost.as_millis()
+        );
+        // Once per run of them: the sound breaking off says the rest.
+        if self.backoffs == 1 {
+            notify(
+                ctx.config,
+                &format!("{label}: this PC drops sound"),
+                "It is too busy to deliver the sound in time, so the speaker ran dry. Klinke starts it again.",
+            );
+        }
+        self.starved_at = Some(now);
+        self.switch(session, ctx, now)
+    }
+
     /// Ends the session and starts a new one in the room's current encoding.
     fn switch(&mut self, session: Session, ctx: &Ctx, now: Instant) -> State {
         // The speaker is pointed at the new stream right away, so it is not stopped.
@@ -1856,8 +1911,9 @@ impl RoomOutput {
     /// within a minute, that was a person, and it is left alone until
     /// something new plays.
     ///
-    /// Within a few minutes of the start, though, the trim was simply too
-    /// deep for this speaker: then this says so, and the caller lowers it.
+    /// Within a few minutes of the start, though, either the PC dropped sound
+    /// or the trim was simply too deep for this speaker: then this says so,
+    /// and the caller starts over, in the second case with a lower trim.
     fn revive(&self, session: &mut Session, ctx: &Ctx, now: Instant) -> bool {
         let sound_lately = session.ear.quiet_for(now) < Duration::from_secs(3);
         if session.leave_stopped || !sound_lately {
@@ -1877,7 +1933,8 @@ impl RoomOutput {
         }
         if now.duration_since(session.started) < EARLY_STOP
             && self.backoffs < BACKOFF_LIMIT
-            && backed_off(ctx.config, session.ear.encoding.format, session.trim, session.trim_source).is_some()
+            && (session.starved().is_some()
+                || backed_off(ctx.config, session.ear.encoding.format, session.trim, session.trim_source).is_some())
         {
             return true;
         }
@@ -1966,6 +2023,7 @@ impl RoomOutput {
 impl Session {
     fn new(ear: Ear, claim: Claim, config: &Config, now: Instant) -> Self {
         let format = ear.encoding.format;
+        let missing = ear.broadcast.missing();
         Session {
             ear,
             speaker: claim.speaker,
@@ -1993,9 +2051,28 @@ impl Session {
             leave_stopped: false,
             stalls_seen: 0,
             stalls: VecDeque::new(),
+            missing_before: missing,
+            missing_when_gone: missing,
         }
     }
 
+    /// How much sound the PC dropped between the start of the session and
+    /// the moment the speaker went away, if that was enough to blame it for
+    /// the speaker running dry.
+    fn starved(&self) -> Option<Duration> {
+        dropped(self.ear.encoding.format, self.missing_before, self.missing_when_gone, self.ear.broadcast.missing())
+    }
+}
+
+/// How much sound the recording lost during a session, if it matters: the
+/// speaker never refills its buffer, so whatever is missing comes out of it.
+/// From a trim step on, that is more than a lower trim would give back.
+///
+/// What is lacking is measured when the speaker goes away and again `later`,
+/// as sound that was only late at that moment has arrived by then.
+fn dropped(format: Format, before: Duration, gone: Duration, later: Duration) -> Option<Duration> {
+    let lost = gone.min(later).saturating_sub(before);
+    (!lost.is_zero() && lost >= format.trim_step()).then_some(lost)
 }
 
 #[cfg(test)]
@@ -2142,6 +2219,25 @@ mod tests {
         config.room_mut("Küche").set_trim(Format::Wav, Some(stored));
         assert_eq!(config.trim(None, Some("Küche"), Format::Wav), (lower, TrimSource::Room));
         assert_eq!(lower, trim - Duration::from_millis(50));
+    }
+
+    #[test]
+    fn sound_the_pc_dropped_is_told_from_a_trim_too_deep() {
+        let ms = Duration::from_millis;
+        // Nothing missing, or less than a step: the trim is to blame.
+        assert_eq!(dropped(Format::Wav, ms(0), ms(0), ms(0)), None);
+        assert_eq!(dropped(Format::Wav, ms(0), ms(49), ms(49)), None);
+        assert_eq!(dropped(Format::Wav, ms(0), ms(200), ms(200)), Some(ms(200)));
+        // What was lost before the session never reached this speaker.
+        assert_eq!(dropped(Format::Wav, ms(180), ms(200), ms(200)), None);
+        // Late when the speaker went away, but it arrived.
+        assert_eq!(dropped(Format::Wav, ms(0), ms(300), ms(5)), None);
+        // Lost only after the speaker had gone.
+        assert_eq!(dropped(Format::Wav, ms(0), ms(5), ms(300)), None);
+        // AAC has the bigger step.
+        assert_eq!(dropped(Format::Aac, ms(0), ms(200), ms(200)), None);
+        assert_eq!(dropped(Format::Aac, ms(0), ms(250), ms(250)), Some(ms(250)));
+        assert_eq!(dropped(Format::Mp3, ms(0), ms(0), ms(0)), None);
     }
 
     #[test]

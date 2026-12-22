@@ -6,12 +6,16 @@ use anyhow::{Result, bail};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
+use crate::audio::framing::adts_frames;
+
 pub const CHANNELS: u16 = 2;
 /// Bytes per stereo sample frame of 16-bit PCM.
 pub const PCM_FRAME_BYTES: usize = CHANNELS as usize * 2;
 /// Sample rates every Sonos plays in all three formats.
 pub const SAMPLE_RATES: [u32; 2] = [44_100, 48_000];
 pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
+/// Samples per channel in one AAC-LC frame.
+const AAC_FRAME_SAMPLES: usize = 1024;
 
 pub const MP3_BITRATES: [u32; 8] = [96, 112, 128, 160, 192, 224, 256, 320];
 pub const AAC_BITRATE_RANGE: std::ops::RangeInclusive<u32> = 64..=320;
@@ -152,6 +156,17 @@ impl Encoding {
         }
     }
 
+    /// How long the sound in a chunk of the stream lasts, as the framer
+    /// publishes them; `None` for MP3, whose chunks are not whole frames.
+    pub fn playing_time(&self, chunk: &[u8]) -> Option<Duration> {
+        let frames = match self.format {
+            Format::Wav => chunk.len() / PCM_FRAME_BYTES,
+            Format::Aac => adts_frames(chunk).0.len() * AAC_FRAME_SAMPLES,
+            Format::Mp3 => return None,
+        };
+        Some(Duration::from_nanos(frames as u64 * 1_000_000_000 / u64::from(self.sample_rate)))
+    }
+
     pub fn describe(&self) -> String {
         let khz = if self.sample_rate.is_multiple_of(1000) {
             format!("{} kHz", self.sample_rate / 1000)
@@ -226,6 +241,17 @@ impl Encoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunks_know_how_long_they_play() {
+        let wav = Encoding::new(Format::Wav, None, 48_000).unwrap();
+        assert_eq!(wav.playing_time(&[0; 960]), Some(Duration::from_millis(5)));
+        // Two ADTS frames of 16 bytes each.
+        let frame = [0xFF, 0xF1, 0x50, 0x80, 0x02, 0x1F, 0xFC, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let aac = Encoding::new(Format::Aac, None, 48_000).unwrap();
+        assert_eq!(aac.playing_time(&[frame, frame].concat()), Some(Duration::from_nanos(42_666_666)));
+        assert_eq!(Encoding::new(Format::Mp3, None, 48_000).unwrap().playing_time(&[0; 100]), None);
+    }
 
     #[test]
     fn bytes_per_second() {

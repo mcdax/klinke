@@ -58,6 +58,39 @@ pub struct Broadcast {
     last_sound: AtomicU64,
     /// Bytes published so far; changed only under the `subscribers` lock.
     published: AtomicU64,
+    /// Whether the recording keeps pace with the time.
+    pace: Mutex<Pace>,
+}
+
+/// Compares how much sound was recorded with how much time went by. A PC too
+/// busy to serve the sound in time drops some of it, and what is missing is
+/// never made up for. Sound that merely arrives late is.
+#[derive(Default)]
+struct Pace {
+    /// When the first chunk came; its own sound is from before that.
+    first: Option<Instant>,
+    /// Sound recorded after the first chunk.
+    recorded: Duration,
+    /// How far the sound is behind the time, in microseconds, and the least
+    /// that has been: the difference is missing, or late for the moment.
+    behind: i64,
+    least: i64,
+}
+
+impl Pace {
+    fn add(&mut self, length: Duration, now: Instant) {
+        let Some(first) = self.first else {
+            self.first = Some(now);
+            return;
+        };
+        self.recorded += length;
+        self.behind = now.saturating_duration_since(first).as_micros() as i64 - self.recorded.as_micros() as i64;
+        self.least = self.least.min(self.behind);
+    }
+
+    fn missing(&self) -> Duration {
+        Duration::from_micros((self.behind - self.least).max(0) as u64)
+    }
 }
 
 impl Broadcast {
@@ -68,6 +101,7 @@ impl Broadcast {
             created: Instant::now(),
             last_sound: AtomicU64::new(0),
             published: AtomicU64::new(0),
+            pace: Mutex::new(Pace::default()),
         })
     }
 
@@ -82,6 +116,17 @@ impl Broadcast {
             0 => None,
             ms => Some(self.created + Duration::from_millis(ms - 1)),
         }
+    }
+
+    /// Notes that `length` of sound (or silence) was recorded, up to `now`.
+    pub fn recorded(&self, length: Duration, now: Instant) {
+        self.pace.lock().unwrap_or_else(|e| e.into_inner()).add(length, now);
+    }
+
+    /// How much sound the recording lacks so far, compared with the time it
+    /// has been running. Sound that is only late counts until it arrives.
+    pub fn missing(&self) -> Duration {
+        self.pace.lock().unwrap_or_else(|e| e.into_inner()).missing()
     }
 
     #[cfg(test)]
@@ -610,6 +655,30 @@ mod tests {
             path: path.into(),
             headers: headers.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
         }
+    }
+
+    #[test]
+    fn lost_sound_is_missing_but_late_sound_is_not() {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        let broadcast = Broadcast::new(2);
+        assert_eq!(broadcast.missing(), Duration::ZERO);
+        // The first chunk took a while; what had piled up follows at once.
+        broadcast.recorded(ms(5), start);
+        broadcast.recorded(ms(40), start + ms(1));
+        for i in 1..=20 {
+            broadcast.recorded(ms(5), start + ms(1 + 5 * i));
+        }
+        assert_eq!(broadcast.missing(), Duration::ZERO);
+        // 100 ms late, then all of it at once.
+        broadcast.recorded(ms(5), start + ms(201));
+        assert_eq!(broadcast.missing(), ms(95));
+        broadcast.recorded(ms(95), start + ms(201));
+        assert_eq!(broadcast.missing(), Duration::ZERO);
+        // 200 ms never come.
+        broadcast.recorded(ms(5), start + ms(406));
+        broadcast.recorded(ms(5), start + ms(411));
+        assert_eq!(broadcast.missing(), ms(200));
     }
 
     #[test]

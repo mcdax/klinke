@@ -10,14 +10,14 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use log::{debug, warn};
 
 use super::framing::Framer;
 use super::trim::is_quiet;
-use crate::format::{CHANNELS, Encoding, Format, PCM_FRAME_BYTES};
+use crate::format::{CHANNELS, Encoding, PCM_FRAME_BYTES};
 use crate::server::Broadcast;
 
 /// Bytes of 16-bit stereo in one capture block. Small blocks cut the delay
@@ -56,7 +56,6 @@ impl Encoder {
     /// Records a source (an output's monitor, or an input such as a line-in)
     /// and encodes it.
     pub fn start_source(source: &str, encoding: Encoding, block: Duration, broadcast: Arc<Broadcast>) -> Result<Self> {
-        let format = encoding.format;
         let args = ffmpeg_args(source, encoding, block);
         debug!("ffmpeg {}", args.join(" "));
         let mut child = Command::new("ffmpeg")
@@ -73,7 +72,7 @@ impl Encoder {
         let stdout = child.stdout.take().context("ffmpeg has no stdout")?;
         let reader = thread::Builder::new()
             .name("encoder".into())
-            .spawn(move || pump(stdout, format, &broadcast))
+            .spawn(move || pump(stdout, encoding, &broadcast))
             .context("could not start the encoder reader")?;
         debug!("Encoding {} from {source}", encoding.describe());
         Ok(Encoder {
@@ -133,7 +132,8 @@ pub fn ffmpeg_args(source: &str, encoding: Encoding, block: Duration) -> Vec<Str
     args
 }
 
-fn pump(mut output: ChildStdout, format: Format, broadcast: &Broadcast) {
+fn pump(mut output: ChildStdout, encoding: Encoding, broadcast: &Broadcast) {
+    let format = encoding.format;
     let mut framer = Framer::for_format(format);
     let mut buf = vec![0u8; 16 * 1024];
     loop {
@@ -143,6 +143,9 @@ fn pump(mut output: ChildStdout, format: Format, broadcast: &Broadcast) {
                 if let Some(chunk) = framer.push(&buf[..n]) {
                     if !is_quiet(format, &chunk) {
                         broadcast.heard_sound();
+                    }
+                    if let Some(length) = encoding.playing_time(&chunk) {
+                        broadcast.recorded(length, Instant::now());
                     }
                     broadcast.publish(chunk.into());
                 }
@@ -160,6 +163,7 @@ fn pump(mut output: ChildStdout, format: Format, broadcast: &Broadcast) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::format::Format;
 
     #[test]
     fn the_recording_is_pinned_to_its_output() {

@@ -114,6 +114,10 @@ Your settings stay in `~/.config/klinke`.
   250 ms for AAC), starts it again at once and saves the new value as the
   room's trim, so it starts right the next time. That repeats up to six
   times in a row; the panel and a notification say so.
+- **A PC too busy to deliver the sound in time** drops some of it, and the
+  speaker's buffer runs dry just the same. Klinke measures what is missing.
+  If that explains the stop, it starts the speaker again and leaves the trim
+  as it is; the panel and a notification name the PC as the cause.
 - **Groups:** if the room is grouped with others in the Sonos app at the
   time, the whole group plays.
 - **Another source:** if someone picks another source on the speaker,
@@ -296,7 +300,8 @@ seconds. A Sonos Beam did so with 200 ms and 300 ms, and played on with 100 ms.
 When a speaker stops within three minutes of the start, Klinke takes that as
 a trim too deep for it and lowers the room's trim a step, as described under
 [Everyday use](#everyday-use). It only ever lowers it; to go closer to the
-limit again, measure the room. A trim from `--trim` or `latency.trim_ms` is
+limit again, measure the room. If the PC dropped sound at the time, the trim
+is not to blame and stays. A trim from `--trim` or `latency.trim_ms` is
 left as it is. Someone pressing stop on the speaker in those first minutes
 looks the same, and also costs one step.
 
@@ -402,7 +407,11 @@ Start with `klinke doctor`, or "Check everything" on the panel's Help page.
   `klinke stop`.
 - **The sound stops for a moment every so often.** The speaker's shortened
   buffer ran dry and Klinke started it again; the Help page's messages say
-  so. Choose the `balanced` or `stable` delay mode to make that rare.
+  so. Choose the `balanced` or `stable` delay mode to make that rare. If they
+  say that this PC dropped sound, it is too busy: `pw-top` counts the
+  dropouts in its ERR column. PipeWire also needs realtime priority to keep
+  up on a busy PC; on many distributions its user has to be in the group
+  `pipewire` for that.
 - **What happened?** The panel's Help page shows Klinke's latest messages;
   `journalctl --user -u klinke -f` follows them.
 

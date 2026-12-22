@@ -171,6 +171,18 @@ install.sh           download the release (or build from a checkout), run setup
     until a session lasts past `EARLY_STOP` or the playback ends; after that
     the old start-once rule applies. The panel shows notice `trim-lowered`
     for an hour.
+  - **Unless the PC dropped sound.** PipeWire skips time when it is not
+    scheduled soon enough, and the speaker never refills its buffer, so what
+    is missing drains it as a deep trim does. Seen on a busy PC without
+    realtime priority for PipeWire: WAV stopped after 48-81 s, and a good
+    275 ms trim went down to 125 ms for nothing. `server::Pace` compares the
+    recorded sound with the time gone by; its smallest lag so far is the
+    zero point, so late delivery evens out and only a loss stays.
+    `Session::starved` takes the loss since the session's start, read when
+    the speaker went away and again at the decision. From one trim step on,
+    `RoomOutput::start_over` starts a new session with the same trim. It
+    counts towards `BACKOFF_LIMIT` too. The panel shows notice `pc-dropouts`
+    for an hour.
   - **Released state:** when the speaker switches to another source it goes
     to `Released`, so an output that is still playing does not grab it back at
     once. Three seconds of silence end that; the next sound may claim the
