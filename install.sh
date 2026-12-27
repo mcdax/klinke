@@ -118,12 +118,13 @@ install_source() {
     elif have nix; then
         # No C linker here, but Nix can build it. A clean copy of the sources
         # goes in, so that neither build output nor untracked files matter.
+        # Without the window, as with cargo: its libraries are a big download.
         say "Building Klinke with Nix. The first build takes a few minutes…"
         copy="$(mktemp -d)"
         trap 'rm -rf "$copy"' EXIT
         tar --exclude=./target --exclude=./.git --exclude=./result -cf - . | tar -xf - -C "$copy"
         nixx() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
-        out="$(nixx build --no-link --print-out-paths "path:$copy")"
+        out="$(nixx build --no-link --print-out-paths "path:$copy#without-window")"
         # Replace an earlier version in the profile, if there is one.
         nixx profile remove klinke >/dev/null 2>&1 || true
         # Newer Nix calls it "add"; older ones only know "install".

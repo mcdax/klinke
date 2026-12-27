@@ -5,8 +5,8 @@ Play what your Linux PC plays on your Sonos speakers.
 Every Sonos room shows up as a sound output of the PC, such as
 "Kitchen (Sonos)". Pick one in your sound settings like any other speaker, and
 the volume keys control it. Klinke runs in the background and comes with
-a control panel in the browser for the rooms, the delay and every other
-setting.
+a control panel for the rooms, the delay and every other setting. It opens
+in a window of its own or in the browser, depending on how you install Klinke.
 
 If you run [Music Assistant](https://www.music-assistant.io), its players can
 be outputs too, with a longer delay: voice assistants, for example, and groups.
@@ -69,7 +69,7 @@ room as an output and opens the control panel.
 |---|---|
 | Debian, Ubuntu, Mint | download the `.deb` from the [releases](https://github.com/mcdax/klinke/releases/latest), then `sudo apt install ./klinke_*.deb` |
 | Fedora, openSUSE | download the `.rpm`, then `sudo dnf install ./klinke-*.rpm` (or `zypper install`) |
-| Nix | `nix profile add github:mcdax/klinke` (on NixOS take `#full`, which brings ffmpeg and pactl) |
+| Nix | `nix profile add github:mcdax/klinke` (on NixOS take `#full`, which brings ffmpeg and pactl; `#without-window` is a much smaller download and shows the control panel in the browser). Ubuntu may not let the window start its sandbox; the browser opens instead |
 | From source | `git clone https://github.com/mcdax/klinke && cd klinke && ./install.sh` |
 
 The packages bring ffmpeg and pactl along. The downloaded program is one
@@ -476,7 +476,7 @@ Start with `klinke doctor`, or "Check everything" on the panel's Help page.
 
 ## Limitations
 
-- No tray icon; the control panel is a page in the browser.
+- No tray icon.
 - Discovery is IPv4 only.
 - Music Assistant is reached over plain `http`, in the home network. The sound
   itself is encrypted; the token is not.
@@ -493,7 +493,9 @@ cargo test          # unit tests plus local socket tests; no speakers needed
 
 A C linker is needed, as for any Rust project (`build-essential` on
 Debian/Ubuntu). With Nix, `nix develop` opens a shell with everything,
-including ffmpeg and pactl, and `nix build` builds the package.
+including ffmpeg and pactl, and `nix build` builds the package. The control panel's
+window is a separate program in `window/`; `nix develop .#window` has the GTK
+and WebKit it needs.
 
 A release is a tag: `git tag v0.2.0 && git push --tags` builds the static
 programs, the packages and the installer and publishes them (see

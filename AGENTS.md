@@ -2,7 +2,7 @@
 
 Klinke is a Rust program that plays PC audio, or one application's audio, on
 Sonos speakers. It runs as a background service that offers every Sonos room
-as a sound output, with a control panel in the browser, and it can also do
+as a sound output, with a control panel in a window or the browser, and it can also do
 one-off streams from the command line. Chosen players of a Music Assistant
 server can be outputs too. It began as a port of the Windows
 RoomRelay app (C#/WinUI) and was called "RoomRelay for Linux" until it got a
@@ -393,7 +393,8 @@ install.sh           download the release (or build from a checkout), run setup
 - **`window/` is a program of its own**, `klinke-window`: a GTK window around
   the control panel's page. GTK and WebKit stay out of the main program,
   which has to remain a static binary. It is not part of the root package:
-  run cargo and clippy in `window/` as well.
+  run cargo and clippy in `window/` as well (`nix develop .#window` has the
+  libraries).
 - **`klinke open` prefers it** when it lies next to `klinke` or on `PATH`, and
   falls back to the browser when it is missing or ends before it has said
   `open` on its standard output (no GTK, no display). WebKit gives up only
@@ -411,6 +412,14 @@ install.sh           download the release (or build from a checkout), run setup
   a file `autostart` next to the settings notes what was agreed.
 - **`--device=all` is needed.** Without it PipeWire refuses to change the
   default output, to move streams and to set volumes.
+
+- **The Nix package** (`flake.nix`) puts both programs next to each other;
+  `#without-window` is the service alone, which `install.sh` builds. Outside
+  NixOS, Nix programs do not find the graphics drivers; WebKit then draws in
+  software, which is enough for this page (tested with an Intel GPU under
+  Wayland). No need to bring drivers along.
+- **The hidden menu entry** `io.github.mcdax.klinke.desktop` is there for
+  Wayland, where a window's icon is looked up by the application's id.
 
 ## Releases and packages
 
