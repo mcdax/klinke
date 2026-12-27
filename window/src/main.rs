@@ -6,8 +6,10 @@
 mod autostart;
 
 use std::cell::{Cell, RefCell};
+use std::io::Write;
 use std::process::{Command, ExitCode, Stdio};
 use std::rc::Rc;
+use std::sync::Once;
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -87,6 +89,16 @@ fn open_klinke() {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(e) => glib::g_warning!("klinke-window", "could not run klinke: {e}"),
     }
+}
+
+/// `klinke open` waits for this, and takes the browser if the window ends
+/// without it.
+fn say_it_is_open() {
+    static SAID: Once = Once::new();
+    SAID.call_once(|| {
+        let mut output = std::io::stdout();
+        let _ = writeln!(output, "open").and_then(|()| output.flush());
+    });
 }
 
 /// Only Klinke's own page is shown here; it is always on this PC.
@@ -215,6 +227,9 @@ impl Panel {
         let panel = Rc::downgrade(self);
         self.web.connect_load_changed(move |web, event| {
             let Some(panel) = panel.upgrade() else { return };
+            if event == webkit::LoadEvent::Committed {
+                say_it_is_open();
+            }
             if event == webkit::LoadEvent::Committed
                 && let Some(address) = web.uri().filter(|address| is_panel(address))
             {
@@ -226,6 +241,7 @@ impl Panel {
         self.web.connect_load_failed(move |_, _, _, _| {
             if let Some(panel) = panel.upgrade() {
                 panel.stack.set_visible_child_name("stopped");
+                say_it_is_open();
             }
             true
         });

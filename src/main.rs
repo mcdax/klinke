@@ -20,7 +20,7 @@ mod sonos;
 mod speakers;
 mod volume;
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::process::CommandExt;
 use std::process::{ExitCode, Stdio};
@@ -876,25 +876,37 @@ fn show_panel(url: &str) {
     }
 }
 
-/// A window that cannot open (GTK missing, no display) gives up right away; one
-/// that hands over to a window already open is done just as fast, but succeeds.
+/// The window says so once it shows the page. One that cannot open (GTK
+/// missing, no display, WebKit's sandbox not allowed) ends without a word, the
+/// last of these only after a few seconds. One that hands over to a window
+/// already open just ends well.
 fn opened_window(program: &std::path::Path, url: &str) -> bool {
     let started = std::process::Command::new(program)
         .arg(url)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0)
         .spawn();
     let Ok(mut window) = started else { return false };
-    let deadline = Instant::now() + Duration::from_millis(1500);
+    let (says, said) = std::sync::mpsc::channel();
+    if let Some(mut output) = window.stdout.take() {
+        thread::spawn(move || {
+            if output.read(&mut [0; 16]).is_ok_and(|n| n > 0) {
+                let _ = says.send(());
+            }
+        });
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         match window.try_wait() {
             Ok(Some(status)) => return status.success(),
+            Ok(None) if said.try_recv().is_ok() => return true,
             Ok(None) => thread::sleep(Duration::from_millis(50)),
             Err(_) => return false,
         }
     }
+    // Slow, but still at it.
     true
 }
 

@@ -395,8 +395,10 @@ install.sh           download the release (or build from a checkout), run setup
   which has to remain a static binary. It is not part of the root package:
   run cargo and clippy in `window/` as well.
 - **`klinke open` prefers it** when it lies next to `klinke` or on `PATH`, and
-  falls back to the browser when it is missing or gives up within 1.5 s (no
-  GTK, no display). The window never owns the service: closing it leaves the
+  falls back to the browser when it is missing or ends before it has said
+  `open` on its standard output (no GTK, no display). WebKit gives up only
+  after two seconds or so where its sandbox is not allowed, as Ubuntu does
+  with programs from Nix, so a fixed waiting time will not do. The window never owns the service: closing it leaves the
   sound playing.
 - **Only the panel is shown in it.** Links to anywhere else go to the
   browser. `confirm()` in the page becomes a dialog of the desktop, headed by
