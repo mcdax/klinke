@@ -94,6 +94,11 @@ code { font: .875em/1.4 ui-monospace, "DejaVu Sans Mono", monospace; background:
 
 .row { display: grid; grid-template-columns: var(--rail) 1fr; border-bottom: 1px solid var(--rule); }
 .row:last-child { border-bottom: 0; }
+.row.part { background: color-mix(in srgb, var(--panel) 55%, var(--face)); }
+.row.part .label { padding: .7rem 1rem .7rem 0; }
+.row.part b { font-weight: 600; }
+.row.part span { color: var(--muted); display: block; font-size: .875rem; }
+.row.through .rail { grid-row: 1 / span 2; }   /* also beside the open details */
 .row.through .rail::before { content: ""; position: absolute; left: var(--trunk); top: 0; bottom: -1px; border-left: 3px solid var(--lime); }
 .row.end .rail::before { content: ""; position: absolute; left: var(--trunk); top: 0; height: var(--socket-y); width: calc(var(--rail) - var(--trunk) - 1.35rem); border-left: 3px solid var(--lime); border-bottom: 3px solid var(--lime); border-bottom-left-radius: .8rem; }
 .socket { position: absolute; right: .35rem; top: calc(var(--socket-y) - .56rem); width: 1.12rem; height: 1.12rem; border-radius: 50%; border: 2px solid var(--muted); background: var(--face); }
@@ -141,9 +146,9 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 input[type=range].mic-fill::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--pink) var(--fill), var(--rule) var(--fill)); }
 input[type=range].mic-fill::-moz-range-progress { background: var(--pink); }
 
-input[type=text], input[type=number], select { background: var(--face); border: 1px solid var(--muted); border-radius: 4px; padding: .4rem .55rem; min-width: 0; max-width: 100%; }
+input[type=text], input[type=password], input[type=number], select { background: var(--face); border: 1px solid var(--muted); border-radius: 4px; padding: .4rem .55rem; min-width: 0; max-width: 100%; }
 input[type=number] { width: 6.5rem; font-variant-numeric: tabular-nums; }
-input[type=text] { width: 18rem; }
+input[type=text], input[type=password] { width: 18rem; }
 .switch { appearance: none; -webkit-appearance: none; width: 2.6rem; height: 1.45rem; border-radius: 1rem; background: var(--rule); position: relative; cursor: pointer; margin: 0; flex: none; transition: background .15s; }
 .switch::after { content: ""; position: absolute; left: .18rem; top: .18rem; width: 1.09rem; height: 1.09rem; border-radius: 50%; background: var(--face); transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
 .switch:checked { background: var(--lime-ink); }
@@ -233,7 +238,7 @@ dialog .foot { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: 
   .acts { justify-content: flex-start; }
   .more { grid-template-columns: 1fr; }
   .group { grid-template-columns: 1fr; }
-  input[type=text] { width: 100%; }
+  input[type=text], input[type=password] { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -331,6 +336,18 @@ en: {
   "says.calibrating": "Being measured…",
   "says.error": "Could not start: {error} Trying again shortly.",
   "says.missing": "Did not answer the last search.",
+  "says.ma.released": "It was stopped in Music Assistant, or plays something else there. It is left alone until playback here stops and starts again.",
+  "says.ma.missing": "Music Assistant does not reach it right now.",
+  "ma.sub": "Players on your server. The sound arrives about a second later there than on your Sonos rooms.",
+  "ma.subAlone": "Players on your server. The sound arrives about a second late there.",
+  "ma.connecting": "Asking your server for its players…", "ma.offline": "No connection to your server.",
+  "ma.none": "Your server has no players yet.",
+  "ma.more": "Show the other players ({count})", "ma.less": "Hide the other players",
+  "ma.problem.no-token": "Klinke needs an access token for Music Assistant. The settings say how to get one.",
+  "ma.problem.token": "Music Assistant does not accept the access token. Create a new one and enter it in the settings.",
+  "ma.problem.rights": "The access token may not do everything Klinke needs in Music Assistant. Create it as a user who may control the players and change their settings.",
+  "ma.problem.unreachable": "Music Assistant does not answer at {address}. Klinke keeps trying.",
+  "ma.problem.other": "Music Assistant reports a problem: {error}",
   "says.behind": "About {delay} behind.",
   "more.delay": "Delay",
   "more.delayText": "A Sonos speaker buffers before it plays. Klinke skips part of that buffer once it plays, which cuts the delay. Skip too much and the sound drops out.",
@@ -343,6 +360,8 @@ en: {
   "more.loudUseAll": "Use the general setting",
   "more.test": "Play a test sound", "more.remove": "Stop offering as output",
   "more.tech": "Output {sink}, speaker at {address}",
+  "more.ma.delayText": "Music Assistant buffers about a second, so that all its players stay together. Klinke cannot shorten that. For video, a Sonos room is the better choice.",
+  "more.ma.tech": "Output {sink}, player {id}",
   "test.sent": "Three notes are on their way to {room}. They arrive in about {seconds} seconds.",
   "empty.starting.h": "Starting…", "empty.starting.p": "Klinke is getting ready.",
   "empty.searching.h": "Looking for your Sonos speakers", "empty.searching.p": "None has answered yet. This PC has to be on the same network as the speakers; guest networks and VPNs get in the way. Klinke keeps looking.",
@@ -363,6 +382,7 @@ en: {
   "g.delay": "Delay", "g.delay.p": "How far the speakers are behind the PC.",
   "g.volume": "Volume", "g.volume.p": "How the PC’s volume and the speaker’s relate.",
   "g.outputs": "Outputs", "g.outputs.p": "How the rooms appear on this PC.",
+  "g.music": "Music Assistant", "g.music.p": "Offers the players of a Music Assistant server as outputs too, for example your voice assistants.",
   "g.network": "Network", "g.network.p": "Where the speakers fetch the sound from.",
   "g.program": "Program", "g.program.p": "How Klinke itself runs.",
   "g.stream": "One-off streams", "g.stream.p": "Defaults for “klinke stream” in a terminal.",
@@ -388,6 +408,10 @@ en: {
   "f.outputs.title": "Shown in the Sonos app", "h.outputs.title": "{host} stands for this PC’s name.",
   "f.outputs.idle_seconds": "Release a speaker after", "h.outputs.idle_seconds": "How long an output has to be quiet before its speaker is stopped.",
   "f.outputs.rescan_minutes": "Look for new rooms every", "h.outputs.rescan_minutes": "0 looks only when Klinke starts.",
+  "f.music_assistant.address": "Address of the server", "h.music_assistant.address": "As in the browser, for example http://192.168.1.10:8095. Leave it empty if you do not use Music Assistant; the token is forgotten then.",
+  "f.music_assistant.token": "Access token", "h.music_assistant.token": "In Music Assistant, open Settings, Profile, Security and create a token under “Long-lived access tokens”. It takes an administrator’s account and Music Assistant 2.11 or newer.", "token.kept": "saved",
+  "f.music_assistant.name": "Name of the outputs", "h.music_assistant.name": "How a player is called in the sound settings. {room} stands for the player’s name.",
+  "f.music_assistant.sendspin_port": "Port for the sound", "h.music_assistant.sendspin_port": "Where Music Assistant takes the sound (Sendspin). 8927 unless you changed it there.",
   "f.network.port": "Port", "h.network.port": "The speakers fetch the sound from this TCP port. A firewall has to let them in.",
   "f.network.address": "Address", "h.network.address": "Leave it on automatic unless this PC has several network connections and the wrong one is used.",
   "o.auto": "Automatic",
@@ -453,6 +477,18 @@ de: {
   "says.calibrating": "Wird gerade vermessen …",
   "says.error": "Start fehlgeschlagen: {error} Neuer Versuch in Kürze.",
   "says.missing": "Hat bei der letzten Suche nicht geantwortet.",
+  "says.ma.released": "In Music Assistant wurde gestoppt oder etwas anderes gestartet. Der Player bleibt in Ruhe, bis die Wiedergabe hier endet und neu beginnt.",
+  "says.ma.missing": "Music Assistant erreicht ihn gerade nicht.",
+  "ma.sub": "Player auf deinem Server. Der Ton kommt dort etwa eine Sekunde später an als in deinen Sonos-Räumen.",
+  "ma.subAlone": "Player auf deinem Server. Der Ton kommt dort etwa eine Sekunde später an.",
+  "ma.connecting": "Frage deinen Server nach seinen Playern …", "ma.offline": "Keine Verbindung zu deinem Server.",
+  "ma.none": "Dein Server hat noch keine Player.",
+  "ma.more": "Weitere Player anzeigen ({count})", "ma.less": "Weitere Player ausblenden",
+  "ma.problem.no-token": "Klinke braucht einen Zugangstoken für Music Assistant. Wie du ihn bekommst, steht in den Einstellungen.",
+  "ma.problem.token": "Music Assistant nimmt den Zugangstoken nicht an. Erstelle einen neuen und trage ihn in den Einstellungen ein.",
+  "ma.problem.rights": "Der Zugangstoken darf in Music Assistant nicht alles, was Klinke braucht. Erstelle ihn als Benutzer, der die Player steuern und ihre Einstellungen ändern darf.",
+  "ma.problem.unreachable": "Music Assistant antwortet nicht unter {address}. Klinke versucht es weiter.",
+  "ma.problem.other": "Music Assistant meldet ein Problem: {error}",
   "says.behind": "Etwa {delay} Verzögerung.",
   "more.delay": "Verzögerung",
   "more.delayText": "Ein Sonos-Lautsprecher puffert, bevor er spielt. Klinke überspringt einen Teil dieses Puffers, sobald er spielt; das verkürzt die Verzögerung. Zu viel übersprungen, und der Ton setzt aus.",
@@ -465,6 +501,8 @@ de: {
   "more.loudUseAll": "Allgemeine Einstellung verwenden",
   "more.test": "Testton abspielen", "more.remove": "Nicht mehr als Ausgabe anbieten",
   "more.tech": "Ausgabe {sink}, Lautsprecher unter {address}",
+  "more.ma.delayText": "Music Assistant puffert etwa eine Sekunde, damit alle seine Player gleichzeitig spielen. Klinke kann das nicht verkürzen. Für Videos ist ein Sonos-Raum die bessere Wahl.",
+  "more.ma.tech": "Ausgabe {sink}, Player {id}",
   "test.sent": "Drei Töne sind unterwegs nach {room}. Sie kommen in etwa {seconds} Sekunden an.",
   "empty.starting.h": "Startet …", "empty.starting.p": "Klinke macht sich bereit.",
   "empty.searching.h": "Suche nach deinen Sonos-Lautsprechern", "empty.searching.p": "Noch hat keiner geantwortet. Dieser PC muss im selben Netzwerk sein wie die Lautsprecher; Gastnetze und VPNs stören dabei. Klinke sucht weiter.",
@@ -485,6 +523,7 @@ de: {
   "g.delay": "Verzögerung", "g.delay.p": "Wie weit die Lautsprecher dem PC hinterher sind.",
   "g.volume": "Lautstärke", "g.volume.p": "Wie die Lautstärke des PCs und die des Lautsprechers zusammenhängen.",
   "g.outputs": "Ausgaben", "g.outputs.p": "Wie die Räume an diesem PC erscheinen.",
+  "g.music": "Music Assistant", "g.music.p": "Bietet auch die Player eines Music-Assistant-Servers als Ausgaben an, zum Beispiel deine Sprachassistenten.",
   "g.network": "Netzwerk", "g.network.p": "Von wo die Lautsprecher den Ton abholen.",
   "g.program": "Programm", "g.program.p": "Wie Klinke selbst läuft.",
   "g.stream": "Einzelne Streams", "g.stream.p": "Vorgaben für „klinke stream“ im Terminal.",
@@ -510,6 +549,10 @@ de: {
   "f.outputs.title": "Anzeige in der Sonos-App", "h.outputs.title": "{host} steht für den Namen dieses PCs.",
   "f.outputs.idle_seconds": "Lautsprecher freigeben nach", "h.outputs.idle_seconds": "Wie lange eine Ausgabe still sein muss, bevor ihr Lautsprecher gestoppt wird.",
   "f.outputs.rescan_minutes": "Nach neuen Räumen suchen alle", "h.outputs.rescan_minutes": "Bei 0 wird nur beim Start von Klinke gesucht.",
+  "f.music_assistant.address": "Adresse des Servers", "h.music_assistant.address": "Wie im Browser, zum Beispiel http://192.168.1.10:8095. Lass sie leer, wenn du Music Assistant nicht benutzt; der Token wird dann vergessen.",
+  "f.music_assistant.token": "Zugangstoken", "h.music_assistant.token": "Öffne in Music Assistant Einstellungen, Profil, Sicherheit und erstelle unter „Langlebige Zugangstokens“ einen Token. Nötig sind ein Administrator-Konto und Music Assistant 2.11 oder neuer.", "token.kept": "gespeichert",
+  "f.music_assistant.name": "Name der Ausgaben", "h.music_assistant.name": "So heißt ein Player in den Toneinstellungen. {room} steht für den Namen des Players.",
+  "f.music_assistant.sendspin_port": "Port für den Ton", "h.music_assistant.sendspin_port": "Hier nimmt Music Assistant den Ton an (Sendspin). 8927, wenn du es dort nicht geändert hast.",
   "f.network.port": "Port", "h.network.port": "Über diesen TCP-Port holen die Lautsprecher den Ton ab. Eine Firewall muss sie durchlassen.",
   "f.network.address": "Adresse", "h.network.address": "Lass es auf Automatisch, außer dieser PC hat mehrere Netzwerkverbindungen und es wird die falsche benutzt.",
   "o.auto": "Automatisch",
@@ -527,6 +570,13 @@ de: {
   "help.restarting": "Startet neu …", "help.quitting": "Klinke wird beendet.",
   "help.quitConfirm": "Klinke beenden? Die Räume verschwinden aus deinen Toneinstellungen, bis es wieder gestartet wird.",
   "facts.version": "Klinke {version} auf {host}", "facts.file": "Einstellungsdatei: {path}",
+  "check.music.ok": "Music Assistant antwortet unter {address} und hat {count} Player; {chosen} davon als Ausgabe ausgewählt",
+  "check.music.no-token": "Der Zugangstoken für Music Assistant fehlt", "check.music.no-token.fix": "Erstelle in Music Assistant unter Einstellungen, Profil, Sicherheit einen („Langlebige Zugangstokens“) und trage ihn hier in den Einstellungen ein.",
+  "check.music.token": "Music Assistant nimmt den Zugangstoken nicht an", "check.music.token.fix": "Erstelle in Music Assistant unter Einstellungen, Profil, Sicherheit einen neuen und trage ihn hier in den Einstellungen ein.",
+  "check.music.rights": "Der Zugangstoken darf in Music Assistant nicht alles, was Klinke braucht", "check.music.rights.fix": "Erstelle ihn als Benutzer, der die Player steuern und ihre Einstellungen ändern darf.",
+  "check.music.unreachable": "Music Assistant antwortet nicht unter {address}", "check.music.unreachable.fix": "Prüfe, ob Music Assistant läuft und ob die Adresse in den Einstellungen stimmt.",
+  "check.music.other": "Music Assistant meldet ein Problem: {error}",
+  "check.music.no-sendspin": "Music Assistant antwortet, nimmt aber unter {address} keinen Ton an", "check.music.no-sendspin.fix": "Prüfe, ob dort der Anbieter Sendspin eingeschaltet ist und ob nichts diesen Port zwischen PC und Server sperrt.",
   "check.settings.ok": "Einstellungen: {path}",
   "check.settings.default": "Standardeinstellungen (noch keine Datei {path})",
   "check.settings.broken": "{error}", "check.settings.broken.fix": "Korrigiere die Datei oder fang neu an: klinke config reset",
@@ -651,6 +701,8 @@ function roomOrder(rooms) {
   return [...rooms].sort((a, b) => (a.enabled === b.enabled ? a.name.localeCompare(b.name, lang) : a.enabled ? -1 : 1));
 }
 function says(room, blocked) {
+  // A player that is off can neither be ready nor lag behind.
+  if (room.ma && room.missing && (room.state === "idle" || room.state === "disabled")) return { text: t("says.ma.missing"), bad: false };
   const out = [];
   let bad = false;
   switch (room.state) {
@@ -658,14 +710,28 @@ function says(room, blocked) {
     case "idle": out.push(room.is_default ? t("says.chosen") : t("says.idle")); break;
     case "connecting": out.push(blocked ? t("says.blocked") : t("says.connecting")); bad = blocked; break;
     case "playing": out.push(t("says.playing", { time: new Date(room.playing_since * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })); break;
-    case "released": out.push(t("says.released")); break;
+    case "released": out.push(t(room.ma ? "says.ma.released" : "says.released")); break;
     case "calibrating": out.push(t("says.calibrating")); break;
     case "error": out.push(t("says.error", { error: (room.error || "").replace(/\.?$/, ".") })); bad = true; break;
   }
   if (room.group) out.push(t("says.group", { group: room.group }));
-  if (room.missing) out.push(t("says.missing"));
+  if (room.missing) out.push(t(room.ma ? "says.ma.missing" : "says.missing"));
   if (room.enabled && room.state !== "error" && room.state !== "released") out.push(t("says.behind", { delay: seconds(room.delay_ms) }));
   return { text: out.join(" "), bad };
+}
+
+/** What a row needs to know, the same for a Sonos room and a player of Music
+    Assistant. `key` tells its controls apart. */
+function roomItem(room) {
+  return { ...room, key: room.name, level: state.volumes[room.name], details: () => roomDetails(room),
+    setLevel: change => api("POST", "/api/volume", { room: room.name, ...change }),
+    offer: enabled => changeRoom(room.name, { enabled }) };
+}
+function playerItem(player) {
+  return { ...player, ma: true, group: null, key: "ma:" + player.id, level: player.volume == null ? null : { volume: player.volume, muted: player.muted },
+    details: () => playerDetails(player),
+    setLevel: change => api("POST", "/api/player/volume", { id: player.id, ...change }),
+    offer: enabled => changePlayer(player.id, enabled) };
 }
 
 let shown = "";        // what the list was last built from
@@ -673,26 +739,33 @@ let pluggedInto = null; // the output the cable ended at then
 function renderRooms() {
   const patch = $("patch");
   const snapshot = state.snapshot;
-  const rooms = roomOrder(snapshot.rooms);
+  const music = snapshot.music_assistant;
+  const players = music ? roomOrder(music.players).map(playerItem) : [];
+  // A server may have many players; the ones not chosen step back once some are.
+  const spare = players.filter(player => !player.enabled).length;
+  const folds = spare > 0 && spare < players.length;
+  const listed = folds && !open.has("ma") ? players.filter(player => player.enabled) : players;
+  const rooms = roomOrder(snapshot.rooms).map(roomItem);
   // Built only when something it shows has changed: rebuilding restarts the
   // lamp's breathing, and loses a half-made selection.
   const now = JSON.stringify([snapshot, state.volumes, state.format, [...open], lang,
-    [...held].filter(([key, value]) => typeof value === "number" && value > Date.now()).map(([key]) => key), settingsLoaded && settingsLoaded.rooms]);
+    [...held].filter(([key, value]) => typeof value === "number" && value > Date.now()).map(([key]) => key), settingsLoaded && settingsLoaded.rooms, settingsLoaded && settingsLoaded.music_assistant.address]);
   if (now === shown) return;
   shown = now;
   renderNotices(snapshot);
   $("sending").textContent = snapshot.port ? t("sending", { encoding: snapshot.encoding, port: snapshot.port }) : "";
 
-  if (!rooms.length) {
+  if (!rooms.length && !players.length) {
     const kind = snapshot.phase === "no-sound-server" ? "sound" : snapshot.phase === "searching" ? "searching" : "starting";
     put(patch, h("div", { class: "empty" },
       h("h2", {}, t("empty." + kind + ".h")), h("p", {}, t("empty." + kind + ".p")),
       kind === "searching" && h("button", { class: "btn", type: "button", onclick: rescan }, t("empty.again"))));
     return;
   }
-  const active = rooms.findIndex(room => room.is_default);   // -1: the PC's own output
+  const items = [...rooms, ...listed];
+  const active = items.findIndex(item => item.is_default);   // -1: the PC's own output
   const local = snapshot.local_output;
-  const plugged = active < 0 ? "" : rooms[active].name;
+  const plugged = active < 0 ? "" : items[active].key;
   patch.classList.toggle("moved", pluggedInto !== null && pluggedInto !== plugged);
   pluggedInto = plugged;
   const rows = [
@@ -707,6 +780,13 @@ function renderRooms() {
           ? h("button", { class: "btn", type: "button", disabled: true }, t("act.here"))
           : h("button", { class: "btn go", type: "button", disabled: !local, onclick: () => choose(null) }, t("act.back"))))),
     ...rooms.map((room, index) => roomRow(room, index, active, snapshot)),
+    music && h("div", { class: "row part" + (active >= rooms.length ? " through" : "") },
+      h("div", { class: "rail" }),
+      h("div", { class: "label" }, h("b", {}, "Music Assistant"), h("span", {}, musicSays(music, rooms.length)))),
+    ...listed.map((player, index) => roomRow(player, rooms.length + index, active, snapshot)),
+    folds && h("div", { class: "row" }, h("div", { class: "rail" }), h("div", { class: "strip" },
+      h("button", { class: "btn quiet", type: "button", "data-key": "ma", "aria-expanded": open.has("ma") ? "true" : "false", style: "justify-self:start",
+        onclick: () => { open.has("ma") ? open.delete("ma") : open.add("ma"); renderRooms(); } }, open.has("ma") ? t("ma.less") : t("ma.more", { count: spare })))),
   ];
   // Keep what the user is touching: replace only rows that are not in use.
   const focused = document.activeElement && patch.contains(document.activeElement) ? document.activeElement : null;
@@ -715,8 +795,15 @@ function renderRooms() {
   if (focusKey) { const again = patch.querySelector('[data-key="' + CSS.escape(focusKey) + '"]'); if (again) again.focus(); }
 }
 
+function musicSays(music, rooms) {
+  if (music.problem) return t("ma.offline");
+  if (!music.connected) return t("ma.connecting");
+  return music.players.length ? t(rooms ? "ma.sub" : "ma.subAlone") : t("ma.none");
+}
+
+/** The row of a `roomItem` or a `playerItem`. */
 function roomRow(room, index, active, snapshot) {
-  const blocked = snapshot.notices.some(n => n.code === "firewall" && n.room && (n.room === room.name || n.room === room.group));
+  const blocked = !room.ma && snapshot.notices.some(n => n.code === "firewall" && n.room && (n.room === room.name || n.room === room.group));
   const said = says(room, blocked);
   const classes = ["row"];
   if (!room.enabled) classes.push("off");
@@ -725,8 +812,8 @@ function roomRow(room, index, active, snapshot) {
   if (room.state === "connecting" || room.state === "calibrating") classes.push("wait");
   if (room.state === "error" || blocked) classes.push("fail");
 
-  const volume = state.volumes[room.name];
-  const volumeKey = "volume:" + room.name;
+  const volume = room.level;
+  const volumeKey = "volume:" + room.key;
   const range = h("input", { type: "range", min: 0, max: 100, step: 1, "aria-label": t("act.volume", { room: room.name }),
     "data-key": volumeKey, disabled: !volume, value: volume ? volume.volume : 0 });
   const shown = h("output", {}, volume ? String(volume.volume) : "");
@@ -736,20 +823,20 @@ function roomRow(room, index, active, snapshot) {
   range.addEventListener("input", () => {
     fill(range); shown.textContent = range.value; hold(volumeKey); held.set(volumeKey + ":value", range.value);
     clearTimeout(sendTimer);
-    sendTimer = setTimeout(() => attempt(() => api("POST", "/api/volume", { room: room.name, volume: +range.value })), 120);
+    sendTimer = setTimeout(() => attempt(() => room.setLevel({ volume: +range.value })), 120);
   });
   const muted = volume && volume.muted;
-  const mute = h("button", { class: "btn quiet", type: "button", "aria-pressed": muted ? "true" : "false", disabled: !volume, "data-key": "mute:" + room.name,
-    onclick: () => attempt(async () => { await api("POST", "/api/volume", { room: room.name, muted: !muted }); await refresh(); }) }, muted ? t("act.unmute") : t("act.mute"));
+  const mute = h("button", { class: "btn quiet", type: "button", "aria-pressed": muted ? "true" : "false", disabled: !volume, "data-key": "mute:" + room.key,
+    onclick: () => attempt(async () => { await room.setLevel({ muted: !muted }); await refresh(); }) }, muted ? t("act.unmute") : t("act.mute"));
 
-  const isOpen = open.has(room.name);
+  const isOpen = open.has(room.key);
   const acts = room.enabled
     ? [index === active
         ? h("button", { class: "btn", type: "button", disabled: true }, t("act.here"))
-        : h("button", { class: "btn go", type: "button", disabled: !room.sink, "data-key": "play:" + room.name, onclick: () => choose(room.sink) }, t("act.play")),
-       h("button", { class: "btn quiet", type: "button", "aria-expanded": isOpen ? "true" : "false", "data-key": "more:" + room.name,
-         onclick: () => { isOpen ? open.delete(room.name) : open.add(room.name); renderRooms(); } }, isOpen ? t("act.less") : t("act.details"))]
-    : [h("button", { class: "btn", type: "button", "data-key": "offer:" + room.name, onclick: () => changeRoom(room.name, { enabled: true }) }, t("act.offer"))];
+        : h("button", { class: "btn go", type: "button", disabled: !room.sink, "data-key": "play:" + room.key, onclick: () => choose(room.sink) }, t("act.play")),
+       h("button", { class: "btn quiet", type: "button", "aria-expanded": isOpen ? "true" : "false", "data-key": "more:" + room.key,
+         onclick: () => { isOpen ? open.delete(room.key) : open.add(room.key); renderRooms(); } }, isOpen ? t("act.less") : t("act.details"))]
+    : [h("button", { class: "btn", type: "button", "data-key": "offer:" + room.key, onclick: () => room.offer(true) }, t("act.offer"))];
 
   return h("div", { class: classes.join(" ") },
     h("div", { class: "rail" }, h("span", { class: "socket" })),
@@ -757,7 +844,7 @@ function roomRow(room, index, active, snapshot) {
       h("div", { class: "place" }, h("div", { class: "name" }, room.name), h("div", { class: "says" + (said.bad ? " bad" : "") }, said.text)),
       room.enabled ? h("div", { class: "fader" }, range, shown, mute) : h("div", {}),
       h("div", { class: "acts" }, acts)),
-    room.enabled && isOpen && roomDetails(room));
+    room.enabled && isOpen && room.details());
 }
 
 function roomDetails(room) {
@@ -804,6 +891,16 @@ function roomDetails(room) {
       h("small", {}, t("more.tech", { sink: room.sink || "?", address: room.address }))));
 }
 
+function playerDetails(player) {
+  return h("div", { class: "more" },
+    h("div", {}, h("h3", {}, t("more.delay")), h("p", {}, t("more.ma.delayText"))),
+    h("div", { class: "foot" },
+      h("button", { class: "btn", type: "button", "data-key": "test:ma:" + player.id, disabled: !player.sink,
+        onclick: () => attempt(async () => { await api("POST", "/api/player/test", { id: player.id }); toast(t("test.sent", { room: player.name, seconds: 5 })); }) }, t("more.test")),
+      h("button", { class: "btn quiet", type: "button", onclick: () => { open.delete("ma:" + player.id); changePlayer(player.id, false); } }, t("more.remove")),
+      h("small", {}, t("more.ma.tech", { sink: player.sink || "?", id: player.id }))));
+}
+
 /** Whether Klinke measures rooms without being asked. */
 function measuresItself() { return !!(settingsLoaded && settingsLoaded.calibrate && settingsLoaded.calibrate.auto); }
 
@@ -834,11 +931,18 @@ function renderNotices(snapshot) {
     }
     return h("div", { class: "notice bad" }, h("p", {}, notice.text));
   });
+  const problem = snapshot.music_assistant && snapshot.music_assistant.problem;
+  if (problem) {
+    const key = "ma.problem." + problem.code;
+    const address = settingsLoaded ? settingsLoaded.music_assistant.address : "";
+    nodes.push(h("div", { class: "notice bad" }, h("p", {}, t(key in TEXT.en ? key : "ma.problem.other", { address, error: problem.text }))));
+  }
   put($("notices"), ...nodes);
 }
 
 async function choose(sink) { await attempt(() => api("POST", "/api/output", { sink })); await refresh(); }
 async function changeRoom(room, change) { await attempt(() => api("POST", "/api/room", { room, ...change })); await refresh(); loadSettings(false); }
+async function changePlayer(id, enabled) { await attempt(() => api("POST", "/api/player", { id, enabled })); await refresh(); loadSettings(false); }
 async function rescan() { await attempt(async () => { await api("POST", "/api/rescan", {}); toast(t("help.rescanned")); }); }
 
 // ---------------------------------------------------------------- polling
@@ -863,6 +967,7 @@ let dirty = false;
 const KBPS_MP3 = [96, 112, 128, 160, 192, 224, 256, 320];
 const KBPS_AAC = [64, 96, 128, 160, 192, 224, 256, 320];
 const getPath = (object, path) => path.split(".").reduce((node, key) => (node == null ? undefined : node[key]), object);
+const TOKEN_KEPT = "(unchanged)";   // stands for a saved token, both ways
 function setPath(object, path, value) {
   const keys = path.split("."); const last = keys.pop();
   const node = keys.reduce((n, key) => (n[key] ??= {}), object);
@@ -897,6 +1002,12 @@ function schema() {
       { path: "outputs.title", kind: "text", hint: true },
       { path: "outputs.idle_seconds", kind: "number", unit: "u.s", min: 1, max: 3600, hint: true },
       { path: "outputs.rescan_minutes", kind: "number", unit: "u.min", min: 0, max: 1440, hint: true },
+    ]},
+    { id: "music", fields: [
+      { path: "music_assistant.address", kind: "text", hint: true },
+      { path: "music_assistant.token", kind: "secret", hint: true },
+      { path: "music_assistant.name", kind: "text", hint: true },
+      { path: "music_assistant.sendspin_port", kind: "number", min: 1, max: 65535, hint: true },
     ]},
     { id: "network", fields: [
       { path: "network.port", kind: "number", min: 1, max: 65535, hint: true },
@@ -961,6 +1072,13 @@ function control(field, config) {
       h("input", { type: "checkbox", class: "switch", id, role: "switch", checked: on, onchange: event => { input.disabled = !event.target.checked; changed(); } }),
       h("label", { for: id, style: "font-weight:600" }, label), input, h("span", {}, t(field.unit))), hint);
   }
+  if (field.kind === "secret") {
+    // The service does not tell what is saved, only that something is.
+    const kept = value === TOKEN_KEPT;
+    const input = h("input", { type: "password", id, value: kept ? "" : value ?? "", placeholder: kept ? t("token.kept") : "", autocomplete: "new-password",
+      "data-path": field.path, "data-kind": "secret", oninput: changed });
+    return h("div", { class: "field" }, h("label", { for: id }, label), h("div", { class: "inline" }, input), hint);
+  }
   const input = h("input", { type: field.kind === "number" ? "number" : "text", id, min: field.min, max: field.max, value: value ?? "",
     "data-path": field.path, "data-kind": field.kind === "number" ? "number" : "text", oninput: changed });
   return h("div", { class: "field" }, h("label", { for: id }, label), h("div", { class: "inline" }, input, field.unit && h("span", {}, t(field.unit))), hint);
@@ -987,6 +1105,7 @@ function collect() {
     else if (kind === "number") value = Number(input.value);
     else if (kind === "optional-number") value = input.disabled ? undefined : Number(input.value);
     else if (kind === "optional-text") value = input.value === "" ? undefined : input.value;
+    else if (kind === "secret") value = input.value.trim() || (getPath(settingsLoaded, input.dataset.path) ? TOKEN_KEPT : "");
     else value = input.value;
     setPath(config, input.dataset.path, value);
   }
@@ -1008,12 +1127,15 @@ $("save").addEventListener("click", () => attempt(async () => {
   // The rooms' own settings are changed on the Rooms page; take the latest.
   const current = (await api("GET", "/api/config")).config;
   wanted.rooms = current.rooms;
+  wanted.music_assistant.players = current.music_assistant.players;
+  if (!wanted.music_assistant.address.trim()) wanted.music_assistant.token = "";
   if (current.calibrate) wanted.calibrate = { ...current.calibrate, auto: wanted.calibrate.auto };
   const answer = await api("PUT", "/api/config", wanted);
   dirty = false; $("savebar").hidden = true; settingsLoaded = wanted;
   if (answer.panel_off) { toast(t("settings.panelOff")); return; }
   if (answer.panel_url) { toast(t("settings.moved")); setTimeout(() => { location.href = answer.panel_url; }, 2500); return; }
   toast(t("settings.saved"));
+  await loadSettings(true);   // a token just typed in does not stay on the page
   await refresh();
 }));
 $("discard").addEventListener("click", () => loadSettings(true));

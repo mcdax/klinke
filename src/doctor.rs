@@ -2,7 +2,7 @@
 //! to fix what is missing. Setup and the control panel show the same checks.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use crate::audio::routing;
 use crate::config::Config;
 use crate::format::Format;
 use crate::instance;
+use crate::ma::api::{Api, Problem};
 use crate::service;
 use crate::sonos::topology::Zone;
 use crate::sonos::{ssdp, topology};
@@ -369,11 +370,45 @@ pub fn check_settings() -> Check {
     }
 }
 
+/// `None` if Music Assistant is not used.
+pub fn check_music_assistant(config: &Config) -> Option<Check> {
+    let settings = &config.music_assistant;
+    if settings.address.trim().is_empty() {
+        return None;
+    }
+    let token = "Create one in Music Assistant under Settings, Profile, Security (“Long-lived access tokens”) and enter it in the control panel's settings";
+    let Some((base, sendspin)) = settings.server() else {
+        return Some(Check::new("music.no-token", Level::Problem, "The access token for Music Assistant is missing").fix(token));
+    };
+    let players = match Api::new(base.clone(), settings.token.clone()).players() {
+        Ok(players) => players,
+        Err(e) => {
+            let problem = Problem::of(&e);
+            let check = Check::new(&format!("music.{}", problem.code), Level::Problem, &problem.text).arg("address", &base).arg("error", &problem.text);
+            return Some(match problem.code.as_str() {
+                "token" => check.fix(token),
+                "rights" => check.fix("Create the token as a user who may control the players and change their settings"),
+                "unreachable" => check.fix("Check that Music Assistant is running and that the address in the settings is right"),
+                _ => check,
+            });
+        }
+    };
+    let reachable = sendspin.to_socket_addrs().ok().into_iter().flatten().any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).is_ok());
+    if !reachable {
+        let summary = format!("Music Assistant answers, but takes no sound at {sendspin}");
+        let fix = "Check that its Sendspin provider is on, and that nothing blocks this port between the PC and the server";
+        return Some(Check::new("music.no-sendspin", Level::Problem, summary).fix(fix).arg("address", &sendspin));
+    }
+    let chosen = settings.players.len();
+    let summary = format!("Music Assistant answers at {base} and has {} players; {chosen} chosen as outputs", players.len());
+    Some(Check::new("music.ok", Level::Ok, summary).arg("address", &base).arg("count", players.len()).arg("chosen", chosen))
+}
+
 /// Every check, in the order a person would fix things. Takes a few seconds,
 /// because it waits for the speakers to answer.
 pub fn run(config: &Config) -> Vec<Check> {
     let rooms = find_rooms();
-    vec![
+    let mut checks = vec![
         check_settings(),
         check_sound(),
         check_ffmpeg(config),
@@ -382,7 +417,9 @@ pub fn run(config: &Config) -> Vec<Check> {
         check_firewall(config, &rooms),
         check_service(),
         check_calibration_tools(),
-    ]
+    ];
+    checks.extend(check_music_assistant(config));
+    checks
 }
 
 #[cfg(test)]

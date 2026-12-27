@@ -7,7 +7,10 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::net::Ipv4Addr;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -33,6 +36,7 @@ pub struct Config {
     pub panel: Panel,
     pub desktop: Desktop,
     pub calibrate: Calibrate,
+    pub music_assistant: MusicAssistant,
     pub rooms: BTreeMap<String, RoomConfig>,
 }
 
@@ -207,6 +211,86 @@ pub struct Calibrate {
 impl Default for Calibrate {
     fn default() -> Self {
         Calibrate { auto: true, mic: None }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MusicAssistant {
+    /// Where Music Assistant's web page is; empty turns all this off.
+    pub address: String,
+    /// A long-lived access token from its user settings.
+    pub token: String,
+    /// The players offered as sound outputs, by their ids.
+    pub players: Vec<String>,
+    /// Name of a player's output in the sound settings; `{room}` is the player.
+    pub name: String,
+    /// The port Music Assistant takes sound on.
+    pub sendspin_port: u16,
+}
+
+impl Default for MusicAssistant {
+    fn default() -> Self {
+        MusicAssistant {
+            address: String::new(),
+            token: String::new(),
+            players: Vec::new(),
+            name: "{room} (Music Assistant)".to_string(),
+            sendspin_port: 8927,
+        }
+    }
+}
+
+impl MusicAssistant {
+    /// The base of its HTTP API and the `host:port` it takes sound on; `None`
+    /// if it is not set up.
+    pub fn server(&self) -> Option<(String, String)> {
+        if self.token.is_empty() {
+            return None;
+        }
+        let (host, port) = self.host_and_port().ok()??;
+        Some((format!("http://{host}:{port}"), format!("{host}:{}", self.sendspin_port)))
+    }
+
+    fn host_and_port(&self) -> Result<Option<(String, u16)>> {
+        let address = self.address.trim();
+        if address.is_empty() {
+            return Ok(None);
+        }
+        if address.starts_with("https://") {
+            bail!("music_assistant.address must begin with http://; Klinke does not speak https");
+        }
+        let rest = address.strip_prefix("http://").unwrap_or(address).trim_end_matches('/');
+        let (host, port) = match rest.split_once(':') {
+            Some((host, port)) => (host, port.parse().ok().filter(|&p| p != 0)),
+            None => (rest, Some(8095)),
+        };
+        match port {
+            Some(port) if !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_')) => {
+                Ok(Some((host.to_string(), port)))
+            }
+            _ => bail!("music_assistant.address must look like http://192.168.1.10:8095, not {address:?}"),
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        self.host_and_port()?;
+        if self.token.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            bail!("music_assistant.token must not contain spaces or line breaks");
+        }
+        if self.players.iter().any(|p| p.trim().is_empty()) {
+            bail!("music_assistant.players contains an empty id");
+        }
+        if !self.name.contains("{room}") {
+            bail!("music_assistant.name must contain {{room}}, for example \"{{room}} (Music Assistant)\"");
+        }
+        if self.name.chars().any(|c| matches!(c, '"' | '\'' | '\\')) {
+            bail!("music_assistant.name must not contain quotes or backslashes");
+        }
+        if self.sendspin_port == 0 {
+            bail!("music_assistant.sendspin_port must not be 0");
+        }
+        Ok(())
     }
 }
 
@@ -395,7 +479,14 @@ impl Config {
             }
         }
         let temporary = path.with_extension("toml.tmp");
-        std::fs::write(&temporary, self.to_toml()).with_context(|| format!("could not write {}", temporary.display()))?;
+        let write = || {
+            let _ = std::fs::remove_file(&temporary);
+            // The token for Music Assistant is nobody else's business.
+            let mode = if self.music_assistant.token.is_empty() { 0o666 } else { 0o600 };
+            let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&temporary)?;
+            file.write_all(self.to_toml().as_bytes())
+        };
+        write().with_context(|| format!("could not write {}", temporary.display()))?;
         std::fs::rename(&temporary, path).with_context(|| format!("could not write {}", path.display()))?;
         Ok(())
     }
@@ -454,6 +545,7 @@ impl Config {
         if self.panel.enabled && self.panel.port == self.network.port {
             bail!("panel.port and network.port must differ (both are {})", self.panel.port);
         }
+        self.music_assistant.validate()?;
         for (name, room) in &self.rooms {
             if name.trim().is_empty() {
                 bail!("a room in [rooms] has no name");
@@ -491,6 +583,15 @@ impl Config {
         Encoding {
             format: Format::Aac,
             bitrate: Some(self.encoding.aac_bitrate),
+            sample_rate: self.encoding.sample_rate,
+        }
+    }
+
+    /// What Music Assistant is sent.
+    pub fn plain_encoding(&self) -> Encoding {
+        Encoding {
+            format: Format::Wav,
+            bitrate: None,
             sample_rate: self.encoding.sample_rate,
         }
     }
@@ -680,6 +781,10 @@ impl Config {
                         walk(&key, value, out);
                     }
                 }
+                // People paste this list when they ask for help.
+                toml::Value::String(token) if prefix == "music_assistant.token" && !token.is_empty() => {
+                    out.push((prefix.to_string(), "(set)".to_string()));
+                }
                 other => out.push((prefix.to_string(), other.to_string())),
             }
         }
@@ -825,6 +930,20 @@ impl Config {
         line("# Part of the name of the microphone `klinke calibrate --mic` listens with.");
         line(&optional("mic", self.calibrate.mic.as_deref().map(toml_string), "\"usb\""));
         line("");
+        let m = &self.music_assistant;
+        line("[music_assistant]");
+        line("# Players of Music Assistant can be sound outputs too, about a second behind.");
+        line("# Where its web page is, e.g. \"http://192.168.1.10:8095\"; empty turns this off.");
+        line(&format!("address = {}", toml_string(&m.address)));
+        line("# A long-lived access token, from the user profile in its settings.");
+        line(&format!("token = {}", toml_string(&m.token)));
+        line("# The ids of the players to offer; the control panel lists them by name.");
+        line(&format!("players = [{}]", m.players.iter().map(|p| toml_string(p)).collect::<Vec<_>>().join(", ")));
+        line("# What a player's output is called in the sound settings.");
+        line(&format!("name = {}", toml_string(&m.name)));
+        line("# The port Music Assistant takes sound on.");
+        line(&format!("sendspin_port = {}", m.sendspin_port));
+        line("");
         line("# Settings per room go into [rooms.\"Name\"], with the name `klinke scan` shows:");
         line("#   enabled       offer the room as a sound output (true if not given)");
         line("#   max_volume    the Sonos volume that 100 % on this PC stands for in this room");
@@ -926,6 +1045,9 @@ mod tests {
         config.room_mut("Arbeitszimmer").trim_aac_ms = Some(6633);
         config.room_mut("Living Room").enabled = false;
         config.room_mut("Küche").max_volume = Some(60);
+        config.music_assistant.address = "http://192.168.1.10:8095".into();
+        config.music_assistant.token = "ey.x-y_z".into();
+        config.music_assistant.players = vec!["up1".into(), "ma \"2\"".into()];
         config
     }
 
@@ -963,6 +1085,37 @@ mod tests {
         assert!(error("[network]\naddress = \"eth0\"").contains("IPv4"));
         assert!(error("[panel]\nport = 8000").contains("differ"));
         assert!(error("[volume]\nmax = 0").contains("between 1 and 100"));
+    }
+
+    #[test]
+    fn music_assistant_needs_an_address_and_a_token() {
+        let server = |address: &str, token: &str| {
+            MusicAssistant { address: address.into(), token: token.into(), ..Default::default() }.server()
+        };
+        let expected = Some(("http://10.0.0.5:8095".to_string(), "10.0.0.5:8927".to_string()));
+        for address in ["http://10.0.0.5:8095", "http://10.0.0.5:8095/", "10.0.0.5", " 10.0.0.5:8095 "] {
+            assert_eq!(server(address, "t"), expected, "{address}");
+        }
+        assert_eq!(server("", "t"), None);
+        assert_eq!(server("10.0.0.5", ""), None);
+        let error = |line: &str| format!("{:#}", Config::parse(&format!("[music_assistant]\n{line}")).unwrap_err());
+        assert!(error("address = \"https://ma.example\"").contains("https"));
+        assert!(error("address = \"http://ma/path\"").contains("look like"));
+        assert!(error("address = \"ma:0\"").contains("look like"));
+        assert!(error("name = \"MA\"").contains("{room}"));
+        assert!(error("token = \"a b\"").contains("token"));
+    }
+
+    #[test]
+    fn a_file_with_a_token_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("klinke-token-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        Config::default().save_to(&path).unwrap();
+        sample().save_to(&path).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(Config::load_from(&path).config, sample());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

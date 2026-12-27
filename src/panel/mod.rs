@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use self::http::{Request, Response};
 use crate::audio::routing;
 use crate::config::Config;
+use crate::ma::api::Api;
 use crate::speakers::{Command, Shared};
 use crate::sonos::control;
 use crate::{doctor, logbuf, net, service};
@@ -35,6 +36,9 @@ const ICON: &str = include_str!("../../assets/klinke.svg");
 /// Volumes are read from the speakers while someone has the panel open.
 const WATCHED_FOR: Duration = Duration::from_secs(8);
 const VOLUME_INTERVAL: Duration = Duration::from_secs(2);
+/// Stands for the Music Assistant token, which the page never gets to see.
+/// Sent back, it means: keep the one there is.
+const TOKEN_KEPT: &str = "(unchanged)";
 
 pub struct Panel {
     address: SocketAddr,
@@ -177,6 +181,11 @@ fn route(request: &Request, state: &State) -> Response {
         ("POST", "/api/volume") => set_volume(request, state),
         ("POST", "/api/output") => set_output(request, state),
         ("POST", "/api/test") => room_command(request, state, Command::TestSound),
+        ("POST", "/api/player") => change_player(request, state),
+        ("POST", "/api/player/volume") => set_player_volume(request, state),
+        ("POST", "/api/player/test") => {
+            body(request).and_then(|player: PlayerId| command(state, Command::TestPlayer(player.id)))
+        }
         ("POST", "/api/rescan") => command(state, Command::Rescan),
         ("POST", "/api/calibrate") => start_calibration(request, state),
         ("POST", "/api/calibrate/cancel") => command(state, Command::CancelCalibration),
@@ -252,16 +261,23 @@ fn system_json(state: &State) -> Value {
 }
 
 fn config_json(state: &State) -> Value {
+    let mut config = state.shared.config();
+    if !config.music_assistant.token.is_empty() {
+        config.music_assistant.token = TOKEN_KEPT.to_string();
+    }
     json!({
-        "config": state.shared.config(),
+        "config": config,
         "defaults": Config::default(),
         "error": state.shared.config_error(),
     })
 }
 
 fn put_config(request: &Request, state: &State) -> Result<Value> {
-    let config: Config = serde_json::from_slice(&request.body).map_err(|e| anyhow!("{e}"))?;
+    let mut config: Config = serde_json::from_slice(&request.body).map_err(|e| anyhow!("{e}"))?;
     let old = state.shared.config();
+    if config.music_assistant.token == TOKEN_KEPT {
+        config.music_assistant.token = old.music_assistant.token.clone();
+    }
     state.shared.apply(config.clone())?;
     // The panel moves when its own port changes; tell the page where to.
     let moved = (old.panel != config.panel && config.panel.enabled).then(|| format!("http://127.0.0.1:{}", config.panel.port));
@@ -339,8 +355,60 @@ fn set_volume(request: &Request, state: &State) -> Result<Value> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlayerId {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlayerChange {
+    id: String,
+    enabled: bool,
+}
+
+/// Offers a Music Assistant player as an output, or no longer.
+fn change_player(request: &Request, state: &State) -> Result<Value> {
+    let change: PlayerChange = body(request)?;
+    state.shared.update(|config| {
+        let players = &mut config.music_assistant.players;
+        players.retain(|id| *id != change.id);
+        if change.enabled {
+            players.push(change.id);
+        }
+        Ok(())
+    })?;
+    Ok(json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlayerVolumeChange {
+    id: String,
+    volume: Option<u8>,
+    muted: Option<bool>,
+}
+
+fn set_player_volume(request: &Request, state: &State) -> Result<Value> {
+    let change: PlayerVolumeChange = body(request)?;
+    let music = state.shared.snapshot().music_assistant.context("Music Assistant is not set up")?;
+    let player = music.players.iter().find(|p| p.id == change.id).context("that player is not known")?;
+    let settings = state.shared.config().music_assistant;
+    let (address, _) = settings.server().context("Music Assistant is not set up")?;
+    let api = Api::new(address, settings.token);
+    let volume = change.volume.map(|v| v.min(100));
+    if let Some(volume) = volume {
+        api.set_volume(&player.id, player.group, volume)?;
+    }
+    if let Some(muted) = change.muted {
+        api.set_mute(&player.id, player.group, muted)?;
+    }
+    command(state, Command::PlayerLevel { id: change.id, volume, muted: change.muted })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct OutputChoice {
-    /// A room's output, or nothing to go back to this PC's own output.
+    /// A room's or player's output, or nothing to go back to this PC's own output.
     sink: Option<String>,
 }
 
@@ -350,8 +418,9 @@ fn set_output(request: &Request, state: &State) -> Result<Value> {
     let snapshot = state.shared.snapshot();
     match choice.sink {
         Some(sink) => {
-            if !snapshot.rooms.iter().any(|r| r.sink.as_deref() == Some(sink.as_str())) {
-                bail!("that is not one of the rooms' outputs");
+            let players = snapshot.music_assistant.iter().flat_map(|m| &m.players).filter_map(|p| p.sink.as_ref());
+            if !snapshot.rooms.iter().filter_map(|r| r.sink.as_ref()).chain(players).any(|s| *s == sink) {
+                bail!("that is not one of Klinke's outputs");
             }
             // Coming from the PC's own output: note what the user had chosen
             // there, to go back to exactly that.
@@ -414,13 +483,22 @@ fn set_autostart(request: &Request) -> Result<Value> {
 /// Reads the rooms' volumes while the panel is being looked at.
 fn volume_loop(state: &State) {
     let mut last = Instant::now() - VOLUME_INTERVAL;
+    let mut music_due = false;
     while !state.stop.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(200));
         let watched = lock(&state.last_viewed).is_some_and(|at| at.elapsed() < WATCHED_FOR);
         if !watched || last.elapsed() < VOLUME_INTERVAL {
             continue;
         }
-        let rooms = state.shared.snapshot().rooms;
+        let snapshot = state.shared.snapshot();
+        if snapshot.music_assistant.is_some() {
+            // The service reads its players' volumes; every other time will do.
+            music_due = !music_due;
+            if music_due {
+                state.shared.command(Command::ReadPlayers);
+            }
+        }
+        let rooms = snapshot.rooms;
         // In parallel: one unreachable speaker must not hold up the others.
         let read: Vec<(String, (u8, bool))> = thread::scope(|scope| {
             let readers: Vec<_> = rooms
@@ -525,6 +603,23 @@ mod tests {
         assert!(body.contains("not known"), "{body}");
         assert_eq!(send(&panel, "POST", "/api/output", &[JSON], r#"{"sink":"alsa_output.pci"}"#).0, 400);
         assert_eq!(send(&panel, "POST", "/api/room", &[JSON], r#"{"room":"x","surprise":1}"#).0, 400);
+    }
+
+    #[test]
+    fn the_token_does_not_leave_the_service() {
+        let mut config = Config::default();
+        config.music_assistant.token = "secret-token".into();
+        let service = Service::new(config, None, Vec::new());
+        let panel = Panel::start(service.shared(), 0).unwrap();
+        for path in ["/api/config", "/api/state", "/api/system"] {
+            let (status, body) = send(&panel, "GET", path, &[], "");
+            assert_eq!(status, 200);
+            assert!(!body.contains("secret-token"), "{path}: {body}");
+        }
+        assert!(send(&panel, "GET", "/api/config", &[], "").1.contains(TOKEN_KEPT));
+        let (status, body) = send(&panel, "POST", "/api/player/volume", &[JSON], r#"{"id":"x","volume":10}"#);
+        assert_eq!(status, 400);
+        assert!(body.contains("not set up"), "{body}");
     }
 
     #[test]

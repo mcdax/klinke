@@ -1,5 +1,5 @@
-//! Keeps a Klinke output's volume and mute in step with the Sonos room it
-//! plays to, so the desktop's volume keys and slider act on the speaker.
+//! Keeps a Klinke output's volume and mute in step with the Sonos room, or
+//! the Music Assistant player, it plays to, so the desktop's volume keys and slider act on the speaker.
 //!
 //! The output's own volume is kept out of the recording (`OutputSink` sets
 //! `monitor.channel-volumes=false`), so the volume is only applied once, by
@@ -33,10 +33,47 @@ impl OutputControl for SinkControl {
     }
 }
 
-pub struct VolumeLink<O: OutputControl = SinkControl> {
+/// The other side of the link: what plays the sound.
+pub trait SpeakerControl {
+    fn name(&self) -> &str;
+    /// Called once, before anything else.
+    fn prepare(&self) {}
+    /// Volume and mute.
+    fn read(&self) -> Result<(u8, bool)>;
+    fn set_volume(&self, level: u8) -> Result<()>;
+    fn set_mute(&self, muted: bool) -> Result<()>;
+}
+
+impl SpeakerControl for Speaker {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn prepare(&self) {
+        // SetGroupVolume scales each room against the last snapshot, which
+        // keeps the rooms' relative levels while the slider moves.
+        if let Err(e) = control::snapshot_group_volume(self) {
+            debug!("No group volume snapshot for {}: {e:#}", self.name);
+        }
+    }
+
+    fn read(&self) -> Result<(u8, bool)> {
+        Ok((control::get_volume_within(self, control::VOLUME_TIMEOUT)?, control::get_mute(self)?))
+    }
+
+    fn set_volume(&self, level: u8) -> Result<()> {
+        control::set_group_volume(self, level)
+    }
+
+    fn set_mute(&self, muted: bool) -> Result<()> {
+        control::set_mute(self, muted)
+    }
+}
+
+pub struct VolumeLink<S: SpeakerControl = Speaker, O: OutputControl = SinkControl> {
     output: O,
-    speaker: Speaker,
-    /// The Sonos volume that 100 % on the output stands for.
+    speaker: S,
+    /// The speaker's volume that 100 % on the output stands for.
     max: u8,
     /// Output volume in percent and mute that both sides agree on; `None`
     /// until known.
@@ -58,21 +95,17 @@ pub fn to_output(volume: u8, max: u8) -> u32 {
     ((u32::from(volume) * 100 + max / 2) / max).min(100)
 }
 
-impl VolumeLink<SinkControl> {
+impl<S: SpeakerControl> VolumeLink<S> {
     /// Starts the link by showing the speaker's current level on the output,
     /// so the desktop slider starts where the speaker already is.
-    pub fn start(sink: &str, speaker: Speaker, max: u8) -> Self {
+    pub fn start(sink: &str, speaker: S, max: u8) -> Self {
         Self::start_with(SinkControl(sink.to_string()), speaker, max, Instant::now())
     }
 }
 
-impl<O: OutputControl> VolumeLink<O> {
-    pub fn start_with(output: O, speaker: Speaker, max: u8, now: Instant) -> Self {
-        // SetGroupVolume scales each room against the last snapshot, which
-        // keeps the rooms' relative levels while the slider moves.
-        if let Err(e) = control::snapshot_group_volume(&speaker) {
-            debug!("No group volume snapshot for {}: {e:#}", speaker.name);
-        }
+impl<S: SpeakerControl, O: OutputControl> VolumeLink<S, O> {
+    pub fn start_with(output: O, speaker: S, max: u8, now: Instant) -> Self {
+        speaker.prepare();
         let mut link = VolumeLink {
             output,
             speaker,
@@ -81,9 +114,9 @@ impl<O: OutputControl> VolumeLink<O> {
             speaker_volume: None,
             last_poll: now,
         };
-        match read_speaker(&link.speaker) {
+        match link.speaker.read() {
             Ok(state) => link.show(state),
-            Err(e) => warn!("Could not read the volume of {}: {e:#}", link.speaker.name),
+            Err(e) => warn!("Could not read the volume of {}: {e:#}", link.speaker.name()),
         }
         link
     }
@@ -97,21 +130,21 @@ impl<O: OutputControl> VolumeLink<O> {
         let level = to_speaker(wanted.0, self.max);
         // Several positions of the slider can stand for one Sonos volume.
         if self.speaker_volume != Some(level)
-            && let Err(e) = control::set_group_volume(&self.speaker, level)
+            && let Err(e) = self.speaker.set_volume(level)
         {
-            warn!("Could not set the volume of {}: {e:#}", self.speaker.name);
+            warn!("Could not set the volume of {}: {e:#}", self.speaker.name());
             return;
         }
         self.speaker_volume = Some(level);
         if self.applied.map(|a| a.1) != Some(wanted.1)
-            && let Err(e) = control::set_mute(&self.speaker, wanted.1)
+            && let Err(e) = self.speaker.set_mute(wanted.1)
         {
-            warn!("Could not change mute on {}: {e:#}", self.speaker.name);
+            warn!("Could not change mute on {}: {e:#}", self.speaker.name());
             return;
         }
         info!(
             "{} volume {level}{}",
-            self.speaker.name,
+            self.speaker.name(),
             if wanted.1 { " (muted)" } else { "" }
         );
         self.applied = Some(wanted);
@@ -123,13 +156,13 @@ impl<O: OutputControl> VolumeLink<O> {
             return;
         }
         self.last_poll = now;
-        match read_speaker(&self.speaker) {
+        match self.speaker.read() {
             Ok((volume, muted)) if Some(volume) != self.speaker_volume || self.applied.map(|a| a.1) != Some(muted) => {
-                debug!("{} changed to {volume} (muted: {muted}) on the Sonos side", self.speaker.name);
+                debug!("{} changed to {volume} (muted: {muted}) on the speaker's side", self.speaker.name());
                 self.show((volume, muted));
             }
             Ok(_) => {}
-            Err(e) => debug!("Could not read the volume of {}: {e:#}", self.speaker.name),
+            Err(e) => debug!("Could not read the volume of {}: {e:#}", self.speaker.name()),
         }
     }
 
@@ -142,15 +175,11 @@ impl<O: OutputControl> VolumeLink<O> {
         // The change events these cause come back through `sink_changed`,
         // find the same values and do nothing.
         if let Err(e) = self.output.show(percent, muted) {
-            warn!("Could not update the output for {}: {e:#}", self.speaker.name);
+            warn!("Could not update the output for {}: {e:#}", self.speaker.name());
         }
         self.applied = Some((percent, muted));
         self.speaker_volume = Some(volume);
     }
-}
-
-fn read_speaker(speaker: &Speaker) -> Result<(u8, bool)> {
-    Ok((control::get_volume_within(speaker, control::VOLUME_TIMEOUT)?, control::get_mute(speaker)?))
 }
 
 #[cfg(test)]

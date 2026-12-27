@@ -1,5 +1,6 @@
 //! `klinke speakers`, the background service: every Sonos room becomes a
-//! sound output.
+//! sound output, and so does every chosen Music Assistant player (see
+//! `ma::players`).
 //!
 //! Each room gets a permanent virtual output such as "Küche (Sonos)". When
 //! there is sound on one, because it is the default output or an application
@@ -34,6 +35,8 @@ use crate::calibrate;
 use crate::config::{Config, DelayMode, TrimSource};
 use crate::doctor;
 use crate::format::{Encoding, Format};
+use crate::ma::api::{Api, Player, Problem};
+use crate::ma::players::{MusicAssistantStatus, Players};
 use crate::net;
 use crate::probe::{self, Probe};
 use crate::server::{Broadcast, LISTENER_QUEUE, StreamServer};
@@ -46,9 +49,9 @@ const REFRESH: Duration = Duration::from_secs(5);
 /// A speaker that has been away this long is asked whether it moved on.
 const AWAY_GRACE: Duration = Duration::from_secs(10);
 /// Wait before trying again after a room failed to start.
-const RETRY_AFTER: Duration = Duration::from_secs(15);
+pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(15);
 /// An output has to be quiet this long before a released room can be taken again.
-const YIELD_QUIET: Duration = Duration::from_secs(3);
+pub(crate) const YIELD_QUIET: Duration = Duration::from_secs(3);
 /// How soon to search again while no speaker has answered.
 const SEARCH_AGAIN: Duration = Duration::from_secs(15);
 /// A room has to be missing from this many searches in a row to be dropped.
@@ -74,7 +77,7 @@ const LOWERED_SHOWN: Duration = Duration::from_secs(60 * 60);
 /// A room is measured by itself this long after it was last used.
 const MEASURE_AFTER: Duration = Duration::from_secs(3);
 /// How long the test sound may take to claim the speaker without sound.
-const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
+pub(crate) const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
 /// A WAV stream that falls behind this often within `FALLBACK_WINDOW` is
 /// switched to AAC, if the settings allow it.
 const FALLBACK_STALLS: usize = 3;
@@ -104,6 +107,13 @@ pub enum Msg {
     SoundServerLost,
     /// A search for rooms finished; empty if nothing answered.
     Zones(Vec<Zone>),
+    /// Music Assistant's players, or why they could not be read.
+    Players {
+        api: Api,
+        result: Result<Vec<Player>, Problem>,
+    },
+    /// Something asked for in the background is done.
+    Wake,
     Command(Command),
 }
 
@@ -115,6 +125,16 @@ pub enum Command {
     Rescan,
     /// Play the test sound in a room.
     TestSound(String),
+    /// Play the test sound on a Music Assistant player, by its id.
+    TestPlayer(String),
+    /// The panel has set the volume or mute of a Music Assistant player.
+    PlayerLevel {
+        id: String,
+        volume: Option<u8>,
+        muted: Option<bool>,
+    },
+    /// Read Music Assistant's players now.
+    ReadPlayers,
     /// Measure a room: with this microphone, or silently.
     Calibrate {
         room: String,
@@ -241,6 +261,9 @@ pub struct Snapshot {
     pub notices: Vec<Notice>,
     /// The output of this PC that was the default before a room was chosen.
     pub local_output: Option<LocalOutput>,
+    /// None unless there is an address for it in the settings.
+    #[serde(default)]
+    pub music_assistant: Option<MusicAssistantStatus>,
 }
 
 /// What the service shares with the control panel.
@@ -278,7 +301,7 @@ impl Shared {
         self.send(Msg::Command(command));
     }
 
-    fn send(&self, msg: Msg) -> bool {
+    pub(crate) fn send(&self, msg: Msg) -> bool {
         lock(&self.sender).send(msg).is_ok()
     }
 
@@ -344,12 +367,21 @@ impl Service {
                 }
                 Ok(Msg::SoundServerLost) => daemon.sound_lost(),
                 Ok(Msg::Zones(zones)) => daemon.found(zones),
+                Ok(Msg::Players { api, result }) => {
+                    daemon.players.answered(&api, result);
+                    daemon.sync_players(Instant::now());
+                }
+                Ok(Msg::Wake) => {}
                 Ok(Msg::Command(command)) => match command {
                     Command::Reload => daemon.reload(),
                     Command::Rescan => {
                         let _ = daemon.rescan.send(());
+                        daemon.players.poll();
                     }
                     Command::TestSound(room) => daemon.test_sound(&room),
+                    Command::TestPlayer(id) => daemon.players.test_sound(&id, Instant::now()),
+                    Command::PlayerLevel { id, volume, muted } => daemon.players.level_set(&id, volume, muted),
+                    Command::ReadPlayers => daemon.players.poll(),
                     Command::Calibrate { room, mic } => daemon.start_calibration(&room, mic),
                     Command::CancelCalibration => daemon.give_up_calibration(),
                     Command::CalibrationEnded => daemon.calibration_ended(),
@@ -461,7 +493,7 @@ fn discover() -> Vec<Zone> {
     }
 }
 
-fn same_name(a: &str, b: &str) -> bool {
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
@@ -508,7 +540,7 @@ pub fn sink_name(room: &str) -> String {
 }
 
 /// `name`, or `name-2`, `name-3`… if it is taken.
-fn unique(name: String, taken: &[String]) -> String {
+pub(crate) fn unique(name: String, taken: &[String]) -> String {
     let mut candidate = name.clone();
     let mut n = 2;
     while taken.contains(&candidate) {
@@ -518,7 +550,7 @@ fn unique(name: String, taken: &[String]) -> String {
     candidate
 }
 
-fn unix_seconds(time: SystemTime) -> u64 {
+pub(crate) fn unix_seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
 }
 
@@ -582,6 +614,8 @@ struct Daemon {
     /// An output could not be created; try again shortly.
     outputs_retry: Option<Instant>,
     output_errors: HashMap<String, String>,
+    /// The outputs of Music Assistant's players.
+    players: Players,
 
     watch: Option<Watch>,
     sound_pending: Arc<AtomicBool>,
@@ -607,8 +641,11 @@ struct Daemon {
 
 impl Daemon {
     fn new(shared: Arc<Shared>, only_rooms: Vec<String>, rescan: Sender<()>) -> Self {
+        let config = shared.config();
+        let mut players = Players::new(Arc::clone(&shared), only_rooms.clone());
+        players.configure(&config, &config);
         Daemon {
-            config: shared.config(),
+            config,
             shared,
             only_rooms,
             rescan,
@@ -621,6 +658,7 @@ impl Daemon {
             outputs: Vec::new(),
             outputs_retry: None,
             output_errors: HashMap::new(),
+            players,
             watch: None,
             sound_pending: Arc::new(AtomicBool::new(false)),
             sound_ok: false,
@@ -659,6 +697,10 @@ impl Daemon {
                     output.update(&self.streams, fresh.then_some(self.sinks.as_slice()), &ctx, now);
                 }
             }
+            if self.players.wants_sync(now) {
+                self.sync_players(now);
+            }
+            self.players.update(&self.streams, fresh.then_some(self.sinks.as_slice()), &self.config, now);
             self.save_lowered();
             self.measure_by_itself(now);
         }
@@ -767,6 +809,7 @@ impl Daemon {
             output.sink.forget();
         }
         self.outputs.clear();
+        self.players.sound_lost();
         self.streams.clear();
         self.sinks.clear();
         self.refreshed_at = None;
@@ -804,6 +847,7 @@ impl Daemon {
                 self.sound_ok = true;
                 self.sound_pending.store(false, Ordering::SeqCst);
                 self.sync_outputs(now);
+                self.sync_players(now);
             }
             Err(e) => warn!("{e:#}"),
         }
@@ -890,7 +934,9 @@ impl Daemon {
         if outputs_differ {
             self.outputs.clear();
         }
+        self.players.configure(&old, &self.config);
         self.sync_outputs(Instant::now());
+        self.sync_players(Instant::now());
         if rescan_differs {
             let _ = self.rescan.send(());
         }
@@ -966,7 +1012,7 @@ impl Daemon {
             .cloned()
             .collect();
         for zone in wanted {
-            let taken: Vec<String> = self.outputs.iter().map(|o| o.sink.name.clone()).collect();
+            let taken: Vec<String> = self.outputs.iter().map(|o| o.sink.name.clone()).chain(self.players.sinks()).collect();
             let name = unique(sink_name(&zone.name), &taken);
             let description = self.config.output_description(&zone.name);
             match OutputSink::create(&name, &description, self.config.encoding.sample_rate) {
@@ -983,6 +1029,14 @@ impl Daemon {
             }
         }
         self.outputs.sort_by_key(|o| o.zone.name.to_lowercase());
+    }
+
+    /// The same for the players of Music Assistant.
+    fn sync_players(&mut self, now: Instant) {
+        if self.sound_ok {
+            let taken = self.outputs.iter().map(|o| o.sink.name.clone()).collect();
+            self.players.sync(&self.config, taken, now);
+        }
     }
 
     fn test_sound(&mut self, room: &str) {
@@ -1387,7 +1441,7 @@ impl Daemon {
 
         let phase = if !self.sound_ok {
             if self.sound_tried.is_none() { Phase::Starting } else { Phase::NoSoundServer }
-        } else if self.zones.is_empty() {
+        } else if self.zones.is_empty() && !self.players.any() {
             if self.searched { Phase::Searching } else { Phase::Starting }
         } else {
             Phase::Ready
@@ -1399,6 +1453,7 @@ impl Daemon {
             encoding: config.encoding().describe(),
             notices,
             local_output: self.local_output.clone(),
+            music_assistant: self.players.status(config, self.default_output.as_deref()),
         };
         let mut published = lock(&self.shared.snapshot);
         if *published != snapshot {
@@ -1421,9 +1476,11 @@ impl Daemon {
             for output in &mut self.outputs {
                 output.sink.forget();
             }
+            self.players.sound_lost();
         }
         // The outputs are removed as they drop.
         self.outputs.clear();
+        self.players.clear();
         self.server = None;
     }
 }
@@ -1627,16 +1684,16 @@ enum State {
 
 /// The encoder recording an output, and with it the knowledge of whether
 /// there is sound on it.
-struct Ear {
-    encoder: Encoder,
-    broadcast: Arc<Broadcast>,
-    encoding: Encoding,
+pub(crate) struct Ear {
+    pub(crate) encoder: Encoder,
+    pub(crate) broadcast: Arc<Broadcast>,
+    pub(crate) encoding: Encoding,
     /// Sound from before this moment does not count as new.
-    since: Instant,
+    pub(crate) since: Instant,
 }
 
 impl Ear {
-    fn start(sink: &str, encoding: Encoding, config: &Config, now: Instant) -> Result<Self> {
+    pub(crate) fn start(sink: &str, encoding: Encoding, config: &Config, now: Instant) -> Result<Self> {
         let broadcast = Broadcast::new(LISTENER_QUEUE);
         let encoder = Encoder::start(sink, encoding, config.capture_block(), Arc::clone(&broadcast))?;
         debug!("Listening for sound on {sink}");
@@ -1644,18 +1701,18 @@ impl Ear {
     }
 
     /// Whether there has been sound since it started listening afresh.
-    fn hears_something(&self) -> bool {
+    pub(crate) fn hears_something(&self) -> bool {
         self.broadcast.last_sound().is_some_and(|at| at >= self.since)
     }
 
     /// How long it has been silent, counted from `since` at the earliest.
-    fn quiet_for(&self, now: Instant) -> Duration {
+    pub(crate) fn quiet_for(&self, now: Instant) -> Duration {
         let last = self.broadcast.last_sound().map_or(self.since, |at| at.max(self.since));
         now.saturating_duration_since(last)
     }
 
     /// Listening afresh from `now`: what was heard before no longer counts.
-    fn afresh(mut self, now: Instant) -> Self {
+    pub(crate) fn afresh(mut self, now: Instant) -> Self {
         self.since = now;
         self
     }
@@ -2357,6 +2414,7 @@ mod tests {
                 fix: Some("sudo ufw allow 8000/tcp".into()),
             }],
             local_output: Some(LocalOutput { name: "alsa".into(), description: "Speakers".into() }),
+            music_assistant: Some(MusicAssistantStatus { connected: false, problem: Some(Problem::new("token", "x")), players: Vec::new() }),
         };
         let json = serde_json::to_string(&snapshot).unwrap();
         assert!(json.contains("\"phase\":\"no-sound-server\""), "{json}");

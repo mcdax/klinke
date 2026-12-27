@@ -19,14 +19,19 @@ strip = true
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
 ctrlc = { version = "3.5.2", features = ["termination"] }
+data-encoding = "2.11.1"
 env_logger = "0.11.11"
 if-addrs = "0.15.0"
 log = "0.4.35"
 roxmltree = "0.21.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.10.9"
+# Without C code or TLS: the release binary is static.
+snow = { version = "0.10.3", default-features = false, features = ["default-resolver", "use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom", "std"] }
 socket2 = "0.6.5"
 toml = "1.2.3"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 ureq = { version = "3.5.1", default-features = false }
 
 # Packages are built from the static binary by the release workflow:

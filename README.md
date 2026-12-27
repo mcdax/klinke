@@ -8,6 +8,10 @@ the volume keys control it. Klinke runs in the background and comes with
 a control panel in the browser for the rooms, the delay and every other
 setting.
 
+If you run [Music Assistant](https://www.music-assistant.io), its players can
+be outputs too, with a longer delay: voice assistants, for example, and groups.
+See [Music Assistant players](#music-assistant-players).
+
 It is quick: the sound reaches the room about a quarter of a second after
 the PC plays it, soon enough for videos. The other ways to get a Linux PC's sound onto Sonos measured twice that or more;
 see [Compared with other ways](#compared-with-other-ways).
@@ -133,6 +137,35 @@ Your settings stay in `~/.config/klinke`.
 Your desktop remembers the output you picked by name, so after a restart the
 same room is selected again.
 
+## Music Assistant players
+
+Klinke can offer the players of a [Music Assistant](https://www.music-assistant.io)
+server (2.11 or newer) as outputs next to the Sonos rooms: a voice assistant in
+the kitchen, an ESPHome speaker, a group of players.
+
+1. In Music Assistant, open Settings, Profile, Security and create a token
+   under "Long-lived access tokens". Use an administrator's account: Klinke
+   has to approve its own inputs there.
+2. In the control panel, open Settings, Music Assistant, and enter the
+   server's address, such as `http://192.168.1.10:8095`, and the token.
+3. The players now appear on the Rooms page. "Offer as output" on the ones you
+   want makes each an output such as "Kitchen (Music Assistant)".
+
+From then on they behave like rooms: the sound starts the player, the output's
+volume and mute control it, and after 15 seconds of silence it is released. If
+someone starts something else on it, Klinke leaves it alone.
+
+**The delay is about 1.1 seconds**, measured from the PC to a player's output.
+Music Assistant buffers that much to keep its players together, and Klinke
+cannot shorten it. That is fine for music and radio, too much for videos and
+games. Sonos rooms keep their own, direct way and their short delay, so for a
+Sonos take the room and not its Music Assistant player.
+
+Klinke connects to the server, never the other way round, so the PC's firewall
+does not matter here. For each output Music Assistant lists an input called
+"Klinke: Kitchen". The token is stored in Klinke's settings file, readable by
+your user only.
+
 ## The control panel
 
 `klinke open`, or "Klinke" in the application menu. It is served by the
@@ -184,6 +217,11 @@ klinke config edit                            # the file, in your editor
 | `desktop.notifications` | true | a notification when a room cannot start |
 | `calibrate.auto` | true | measure a room by itself after its first use, without a sound (WAV) |
 | `calibrate.mic` | default input | the microphone, for measuring with one |
+| `music_assistant.address` | none | the server, such as `http://192.168.1.10:8095`; see [Music Assistant players](#music-assistant-players) |
+| `music_assistant.token` | none | a long-lived access token from there |
+| `music_assistant.players` | none | ids of the players offered as outputs; the control panel fills this in |
+| `music_assistant.name` | `{room} (Music Assistant)` | how a player's output is called |
+| `music_assistant.sendspin_port` | 8927 | where the server takes the sound |
 | `rooms.NAME.enabled` | true | offer the room as an output |
 | `rooms.NAME.max_volume` | `volume.max` | the room's own loudest volume |
 | `rooms.NAME.trim_wav_ms`, `…trim_aac_ms` | none for WAV, 6500 for AAC | the room's trim, as measured, or lowered after the speaker stopped right after the start |
@@ -419,6 +457,10 @@ Start with `klinke doctor`, or "Check everything" on the panel's Help page.
   for Wi-Fi hiccups. Choose the `balanced` delay mode, measure the room, or
   use `aac`. A room whose network clearly does not keep up switches to AAC
   by itself (see [Formats](#formats)).
+- **No Music Assistant players.** The Rooms page and `klinke doctor` name the
+  reason: a server that does not answer, a token it does not accept, or one
+  that lacks rights. The sound takes a port of its own, 8927, which has to be
+  reachable from the PC as well.
 - **"already running".** Only one Klinke runs at a time. For a one-off
   `stream` or `calibrate`, stop the background service first with
   `klinke stop`.
@@ -436,6 +478,8 @@ Start with `klinke doctor`, or "Check everything" on the panel's Help page.
 
 - No tray icon; the control panel is a page in the browser.
 - Discovery is IPv4 only.
+- Music Assistant is reached over plain `http`, in the home network. The sound
+  itself is encrypted; the token is not.
 - No EQ or delay processing.
 - The stream is not encrypted or authenticated. Use it on networks you trust.
   The control panel only listens on this PC.

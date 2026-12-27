@@ -3,7 +3,8 @@
 Klinke is a Rust program that plays PC audio, or one application's audio, on
 Sonos speakers. It runs as a background service that offers every Sonos room
 as a sound output, with a control panel in the browser, and it can also do
-one-off streams from the command line. It began as a port of the Windows
+one-off streams from the command line. Chosen players of a Music Assistant
+server can be outputs too. It began as a port of the Windows
 RoomRelay app (C#/WinUI) and was called "RoomRelay for Linux" until it got a
 name of its own; the Sonos protocol handling follows that app's documented
 fixes.
@@ -60,6 +61,12 @@ src/
     framing.rs       cuts encoder output at ADTS-frame / sample-frame boundaries
     trim.rs          per-connection skip of the Sonos start-up buffer (delay)
     tone.rs          the test sound
+  ma/                Music Assistant (see "Things that matter")
+    api.rs           its HTTP API: players, volume, play an input, approve it
+    players.rs       one output and state machine per chosen player, the poller
+    source.rs        the Sendspin connection that delivers an output's sound
+    noise.rs         that connection's encryption and our inputs' identities
+    clock.rs         that protocol's time filter
   sonos/
     ssdp.rs          discovery and device descriptions
     topology.rs      ZoneGroupState -> rooms and group coordinators
@@ -227,6 +234,37 @@ install.sh           download the release (or build from a checkout), run setup
     `ui.html` has the German wording per code.
   - Room volumes in the panel are per room (`RenderingControl` on the room's
     own player), read every 2 s only while the panel is open.
+- **Music Assistant players (`ma/`).** Each chosen player gets a null sink
+  like a room's and an *input* of its own at the server: a Sendspin client
+  with the role `source@v1`. The API then has the player select that input
+  (`players/cmd/select_source`). Such inputs exist since Music Assistant
+  2.11.0. Nothing connects to the PC, so there is no firewall to open.
+  - **Delay:** 1143–1151 ms from the PC to a virtual player's play-out time,
+    half a second of buffer on either side. Jumps of 4–17 ms in the first
+    seconds of a stream come from Music Assistant; a plain Python source shows
+    them too.
+  - **Identity:** all inputs' keys derive from `music-assistant.key` next to
+    the settings (mode 0600) and the player's id. With another secret Music
+    Assistant sees new devices. A new input waits to be approved; the token's
+    owner may do that, and `Api::approve_input` does. It answers the setup
+    with "connect without pairing" and "do not start by itself".
+  - **The loop never waits for the API,** which can take seconds. Each output
+    has a `Worker` that does its calls in order, one poller reads the players
+    (3 s while one plays, else 20 s), and answers come back as a `Msg`.
+  - **Volume** goes through the same `VolumeLink` as a room's, against the
+    state in `Level`. What is read within 4 s of a change of ours is ignored,
+    since it may be older. Groups have their own commands (`group_volume`).
+  - **A stop and a shutdown look alike.** Music Assistant ends the streams
+    before it closes the connections. A stop is taken as a person's and leads
+    to `Released`; if the connection is lost within `SHUTDOWN_GRACE` (15 s) of
+    it, it was a shutdown, and the output plays on once the server is back.
+  - **The token never leaves the service:** the panel's API hands out a
+    placeholder instead (`TOKEN_KEPT`) and takes it back as "unchanged". The
+    settings file is written with mode 0600.
+  - **Problems have codes** (`api::Problem`: `no-token`, `token`, `rights`,
+    `unreachable`, `other`), worded in German in `ui.html`.
+  - `snow` and `tungstenite` are set up without C code and TLS, for the static
+    build; that is why `https://` addresses are refused.
 - **Calibration from the panel** runs in a thread of the service, with the
   service's stream server (its port is the one the firewall lets through).
   The room's output is parked in `State::Calibrating` meanwhile.
@@ -467,6 +505,22 @@ builds.
 
 A one-off stream can be checked alone with `stream --serve-only --app NAME`
 and a tone played into the `klinke` sink, then fetching the printed URL.
+
+### Against a Music Assistant
+
+Use a separate one, not the one in the living room:
+`docker run ghcr.io/music-assistant/server:2.11.2`, with a user and a token
+made in its web page. `aiosendspin`, which its image contains, makes a virtual
+player in a few lines of Python: `SendspinClient` with `Roles.PLAYER`, noting
+`compute_play_time` of what it receives. It has to answer volume commands with
+`send_player_state`, as a real player does, or every change seems to be undone.
+Run it outside the server's container, so that it survives a restart of the
+server. Worth trying after a change: test sound, volume and mute, a group, a
+stop in Music Assistant (the output lets go), and a restart of the server while
+playing (it plays on by itself).
+
+`KLINKE_MA=host KLINKE_MA_TOKEN=… KLINKE_MA_PLAYER=… KLINKE_MA_SECONDS=30 cargo
+test live -- --ignored --nocapture` drives the connection alone.
 
 ### The release and the installer
 

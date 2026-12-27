@@ -8,6 +8,7 @@ mod doctor;
 mod format;
 mod instance;
 mod logbuf;
+mod ma;
 mod measure;
 mod net;
 mod probe;
@@ -584,7 +585,7 @@ fn speakers(args: SpeakersArgs) -> Result<()> {
     };
     let panel_url = panel.as_ref().map(Panel::url);
     instance::announce(panel_url.clone());
-    println!("Klinke is running. Your Sonos rooms appear as sound outputs; pick one and play something.");
+    println!("Klinke is running. Your rooms appear as sound outputs; pick one and play something.");
     if let Some(url) = &panel_url {
         println!("Control panel: {url}");
     }
@@ -1034,6 +1035,18 @@ fn status() -> Result<()> {
     Ok(())
 }
 
+fn describe_state(state: RoomState) -> &'static str {
+    match state {
+        RoomState::Disabled => "off",
+        RoomState::Idle => "ready",
+        RoomState::Connecting => "connecting",
+        RoomState::Playing => "playing",
+        RoomState::Released => "other source",
+        RoomState::Calibrating => "calibrating",
+        RoomState::Error => "error",
+    }
+}
+
 /// What `klinke status` prints.
 fn describe_status(snapshot: &Snapshot, panel: &str) -> String {
     use speakers::Phase;
@@ -1053,15 +1066,7 @@ fn describe_status(snapshot: &Snapshot, panel: &str) -> String {
         let width = snapshot.rooms.iter().map(|r| r.name.chars().count()).max().unwrap_or(0).max(4);
         let _ = writeln!(out, "\n{:<width$}  {:<11}  {:<9}  OUTPUT", "ROOM", "STATE", "DELAY");
         for room in &snapshot.rooms {
-            let state = match room.state {
-                RoomState::Disabled => "off",
-                RoomState::Idle => "ready",
-                RoomState::Connecting => "connecting",
-                RoomState::Playing => "playing",
-                RoomState::Released => "other source",
-                RoomState::Calibrating => "calibrating",
-                RoomState::Error => "error",
-            };
+            let state = describe_state(room.state);
             let delay = if room.enabled { format!("~{:.1} s", room.delay_ms as f64 / 1000.0) } else { String::new() };
             let mut output = room.output.clone().unwrap_or_default();
             if room.is_default {
@@ -1074,6 +1079,29 @@ fn describe_status(snapshot: &Snapshot, panel: &str) -> String {
             if let Some(error) = &room.error {
                 let _ = writeln!(out, "{:<width$}  └ {error}", "");
             }
+        }
+    }
+    if let Some(music) = &snapshot.music_assistant {
+        let players: Vec<_> = music.players.iter().filter(|p| p.enabled).collect();
+        if !players.is_empty() {
+            let width = players.iter().map(|p| p.name.chars().count()).max().unwrap_or(0).max(6);
+            let _ = writeln!(out, "\n{:<width$}  {:<11}  {:<9}  OUTPUT", "PLAYER", "STATE", "DELAY");
+            for player in players {
+                let (state, delay) = (describe_state(player.state), format!("~{:.1} s", player.delay_ms as f64 / 1000.0));
+                let mut output = player.output.clone().unwrap_or_default();
+                if player.is_default {
+                    output.push_str("  (default output)");
+                }
+                let _ = writeln!(out, "{:<width$}  {state:<11}  {delay:<9}  {output}", player.name);
+                if let Some(error) = &player.error {
+                    let _ = writeln!(out, "{:<width$}  └ {error}", "");
+                }
+            }
+        } else if music.connected {
+            let _ = writeln!(out, "\nConnected to Music Assistant; none of its players is chosen as an output yet.");
+        }
+        if let Some(problem) = &music.problem {
+            let _ = writeln!(out, "\n! {problem}");
         }
     }
     for notice in &snapshot.notices {
@@ -1151,7 +1179,25 @@ mod tests {
 
     #[test]
     fn status_lists_the_rooms() {
+        use crate::ma::api::Problem;
+        use crate::ma::players::{MusicAssistantStatus, PlayerStatus};
         use speakers::{Notice, Phase, RoomStatus};
+        let player = |name: &str, state: RoomState| PlayerStatus {
+            id: name.into(),
+            name: name.into(),
+            enabled: state != RoomState::Disabled,
+            state,
+            sink: None,
+            output: Some(format!("{name} (Music Assistant)")),
+            is_default: false,
+            error: None,
+            playing_since: None,
+            delay_ms: 1150,
+            missing: false,
+            group: false,
+            volume: Some(30),
+            muted: false,
+        };
         let room = |name: &str, state: RoomState, enabled: bool| RoomStatus {
             name: name.into(),
             enabled,
@@ -1179,6 +1225,11 @@ mod tests {
             encoding: "WAV PCM 48 kHz".into(),
             notices: vec![Notice { code: "port".into(), text: "Port 8000 was in use.".into(), room: None, port: None, fix: None }],
             local_output: None,
+            music_assistant: Some(MusicAssistantStatus {
+                connected: false,
+                problem: Some(Problem::new("unreachable", "Music Assistant does not answer")),
+                players: vec![player("Voice Küche", RoomState::Playing), player("Voice Bad", RoomState::Disabled)],
+            }),
         };
         let text = describe_status(&snapshot, "http://127.0.0.1:8008");
         assert!(text.contains("Sending WAV PCM 48 kHz, fetched by the speakers from port 8000."), "{text}");
@@ -1186,5 +1237,8 @@ mod tests {
         assert!(text.contains("Flur    off"), "{text}");
         assert!(text.contains("└ no route"), "{text}");
         assert!(text.contains("! Port 8000 was in use."), "{text}");
+        assert!(text.contains("Voice Küche  playing      ~1.1 s     Voice Küche (Music Assistant)"), "{text}");
+        assert!(!text.contains("Voice Bad"), "only what is chosen: {text}");
+        assert!(text.contains("! Music Assistant does not answer"), "{text}");
     }
 }
