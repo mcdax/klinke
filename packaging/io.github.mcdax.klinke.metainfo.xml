@@ -12,8 +12,8 @@
   <description>
     <p>Every Sonos room becomes a sound output of the PC. Pick one in the sound settings like any other speaker, and the volume keys control it.</p>
     <p xml:lang="de">Jeder Sonos-Raum wird zu einer Tonausgabe des PCs. Wähle ihn in den Klangeinstellungen wie jeden anderen Lautsprecher, die Lautstärketasten steuern ihn.</p>
-    <p>Klinke runs in the background and comes with a control panel in the browser. The PC and the speakers have to be on the same network, and a firewall on the PC has to let the speakers in on port 8000.</p>
-    <p xml:lang="de">Klinke läuft im Hintergrund und hat ein Bedienfeld im Browser. PC und Lautsprecher müssen im selben Netz sein, und eine Firewall auf dem PC muss die Lautsprecher auf Port 8000 durchlassen.</p>
+    <p>Klinke runs in the background and comes with a control panel for the rooms and every setting. The PC and the speakers have to be on the same network, and a firewall on the PC has to let the speakers in on port 8000.</p>
+    <p xml:lang="de">Klinke läuft im Hintergrund und hat ein Bedienfeld für die Räume und alle Einstellungen. PC und Lautsprecher müssen im selben Netz sein, und eine Firewall auf dem PC muss die Lautsprecher auf Port 8000 durchlassen.</p>
   </description>
   <launchable type="desktop-id">io.github.mcdax.klinke.desktop</launchable>
   <url type="homepage">https://github.com/mcdax/klinke</url>

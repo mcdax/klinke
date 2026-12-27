@@ -388,6 +388,28 @@ install.sh           download the release (or build from a checkout), run setup
   time, plus the usual system ones; not the installing shell's whole PATH,
   which is full of things that belong to that session.
 
+## The window and the Flatpak
+
+- **`window/` is a program of its own**, `klinke-window`: a GTK window around
+  the control panel's page. GTK and WebKit stay out of the main program,
+  which has to remain a static binary. It is not part of the root package:
+  run cargo and clippy in `window/` as well.
+- **`klinke open` prefers it** when it lies next to `klinke` or on `PATH`, and
+  falls back to the browser when it is missing or gives up within 1.5 s (no
+  GTK, no display). The window never owns the service: closing it leaves the
+  sound playing.
+- **Only the panel is shown in it.** Links to anywhere else go to the
+  browser. `confirm()` in the page becomes a dialog of the desktop, headed by
+  the text up to the first question mark. The window's background colours
+  repeat the page's `--panel`; change both.
+- **In a Flatpak** (`instance::in_flatpak`) there is no systemd, and every
+  `flatpak run` has its own process ids. Stopping goes through the panel, and
+  starting at login through the Background portal (`klinke-window
+  --autostart on|off`); the portal cannot be asked for the current state, so
+  a file `autostart` next to the settings notes what was agreed.
+- **`--device=all` is needed.** Without it PipeWire refuses to change the
+  default output, to move streams and to set volumes.
+
 ## Releases and packages
 
 - **A release is a tag.** Set `version` in `Cargo.toml`, tag `vX.Y.Z` and push

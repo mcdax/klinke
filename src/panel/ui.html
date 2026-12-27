@@ -415,7 +415,7 @@ en: {
   "f.network.port": "Port", "h.network.port": "The speakers fetch the sound from this TCP port. A firewall has to let them in.",
   "f.network.address": "Address", "h.network.address": "Leave it on automatic unless this PC has several network connections and the wrong one is used.",
   "o.auto": "Automatic",
-  "f.autostart": "Start when I log in", "h.autostart": "Runs Klinke in the background as a systemd user service.", "h.autostart.na": "Not available here: this system has no systemd user services.",
+  "f.autostart": "Start when I log in", "h.autostart": "Runs Klinke in the background as a systemd user service.", "h.autostart.app": "Klinke then runs in the background; your desktop may ask you to allow that.", "h.autostart.na": "Not available here: this system has no systemd user services.",
   "f.desktop.notifications": "Tell me when a room cannot start", "h.desktop.notifications": "A desktop notification, for example when a firewall keeps the speaker out.",
   "f.panel.port": "Port of this control panel", "h.panel.port": "Reachable from this PC only. Klinke restarts when you change it.",
   "f.stream.room": "Room", "o.none": "None; ask with --room",
@@ -556,7 +556,7 @@ de: {
   "f.network.port": "Port", "h.network.port": "Über diesen TCP-Port holen die Lautsprecher den Ton ab. Eine Firewall muss sie durchlassen.",
   "f.network.address": "Adresse", "h.network.address": "Lass es auf Automatisch, außer dieser PC hat mehrere Netzwerkverbindungen und es wird die falsche benutzt.",
   "o.auto": "Automatisch",
-  "f.autostart": "Beim Anmelden starten", "h.autostart": "Lässt Klinke als systemd-Benutzerdienst im Hintergrund laufen.", "h.autostart.na": "Hier nicht möglich: Dieses System hat keine systemd-Benutzerdienste.",
+  "f.autostart": "Beim Anmelden starten", "h.autostart": "Lässt Klinke als systemd-Benutzerdienst im Hintergrund laufen.", "h.autostart.app": "Klinke läuft dann im Hintergrund; vielleicht fragt der Desktop vorher um Erlaubnis.", "h.autostart.na": "Hier nicht möglich: Dieses System hat keine systemd-Benutzerdienste.",
   "f.desktop.notifications": "Melden, wenn ein Raum nicht startet", "h.desktop.notifications": "Eine Desktop-Benachrichtigung, zum Beispiel wenn eine Firewall den Lautsprecher aussperrt.",
   "f.panel.port": "Port dieser Bedienoberfläche", "h.panel.port": "Nur von diesem PC aus erreichbar. Klinke startet neu, wenn du ihn änderst.",
   "f.stream.room": "Raum", "o.none": "Keiner; mit --room angeben",
@@ -1049,8 +1049,8 @@ function control(field, config) {
     const auto = (system && system.autostart) || {};
     return h("div", { class: "field" }, h("div", { class: "inline" },
       h("input", { type: "checkbox", class: "switch", id, role: "switch", checked: !!auto.enabled, disabled: !auto.available,
-        onchange: event => attempt(async () => { const answer = await api("POST", "/api/autostart", { enabled: event.target.checked }); system.autostart = answer.autostart; }) }),
-      h("label", { for: id, style: "font-weight:600" }, label)), h("p", { class: "hint" }, t(auto.available ? "h.autostart" : "h.autostart.na")));
+        onchange: event => attempt(async () => { const answer = await api("POST", "/api/autostart", { enabled: event.target.checked }); system.autostart = answer.autostart; }).finally(() => { event.target.checked = !!system.autostart.enabled; }) }),
+      h("label", { for: id, style: "font-weight:600" }, label)), h("p", { class: "hint" }, t(!auto.available ? "h.autostart.na" : system.flatpak ? "h.autostart.app" : "h.autostart")));
   }
   if (field.kind === "select") {
     const options = field.options.some(([v]) => String(v) === String(value ?? "")) ? field.options : [...field.options, [value, String(value)]];

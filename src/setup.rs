@@ -277,6 +277,7 @@ pub fn run(options: &Options) -> Result<()> {
     let state = service::state();
     let install = !options.no_service
         && state.available
+        && !instance::in_flatpak()
         && !busy_elsewhere
         && wizard.confirm("  Start Klinke now and whenever you log in?", true);
     let mut running = None;

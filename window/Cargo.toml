@@ -1,0 +1,20 @@
+[package]
+name = "klinke-window"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+description = "The window Klinke's control panel is shown in"
+license = "MIT"
+repository = "https://github.com/mcdax/klinke"
+publish = false
+
+# A program of its own: this one needs GTK and WebKit, Klinke itself stays a
+# static binary without either.
+[dependencies]
+adw = { package = "libadwaita", version = "0.9.2", features = ["v1_5"] }
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_12"] }
+webkit = { package = "webkit6", version = "0.6.1" }
+
+[profile.release]
+lto = true
+strip = true

@@ -9,8 +9,10 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::config::config_dir;
+use crate::instance::in_flatpak;
 
 pub const UNIT: &str = "klinke.service";
+const WINDOW: &str = "klinke-window";
 /// Where a distribution package (.deb, .rpm) puts its files.
 const PACKAGED_PROGRAM: &str = "/usr/bin/klinke";
 const PACKAGED_UNIT: &str = "/usr/lib/systemd/user/klinke.service";
@@ -93,7 +95,46 @@ fn packaged(program: &Path, file: &str) -> bool {
     program == Path::new(PACKAGED_PROGRAM) && Path::new(file).is_file()
 }
 
+/// The window for the control panel, a program of its own that not every
+/// installation has: next to Klinke, or on the PATH.
+pub fn window_program() -> Option<PathBuf> {
+    let beside = program().ok().and_then(|p| Some(p.parent()?.join(WINDOW)));
+    let on_path = std::env::var_os("PATH").map(|paths| std::env::split_paths(&paths).map(|dir| dir.join(WINDOW)).collect::<Vec<_>>());
+    beside.into_iter().chain(on_path.unwrap_or_default()).find(|p| p.is_absolute() && p.is_file())
+}
+
+/// In a Flatpak the desktop starts Klinke at login, and does not tell whether
+/// it is going to: this file remembers what was agreed.
+fn flatpak_autostart_note() -> PathBuf {
+    config_dir().join("autostart")
+}
+
+fn set_flatpak_autostart(on: bool) -> Result<()> {
+    let window = window_program().context("this Flatpak is incomplete: klinke-window is missing")?;
+    let output = Command::new(window)
+        .args(["--autostart", if on { "on" } else { "off" }])
+        .stdin(Stdio::null())
+        .output()
+        .context("could not run klinke-window")?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", said.trim().lines().last().unwrap_or("the desktop did not allow it"));
+    }
+    if on {
+        write(&flatpak_autostart_note(), "")
+    } else {
+        match std::fs::remove_file(flatpak_autostart_note()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).context("could not note that"),
+            _ => Ok(()),
+        }
+    }
+}
+
 pub fn state() -> State {
+    if in_flatpak() {
+        let agreed = flatpak_autostart_note().is_file();
+        return State { installed: agreed, enabled: agreed, active: false, available: window_program().is_some() };
+    }
     State {
         installed: unit_path().is_file() || program().is_ok_and(|p| packaged(&p, PACKAGED_UNIT)),
         enabled: systemctl_says(&["is-enabled", "--quiet", UNIT]),
@@ -232,6 +273,9 @@ pub fn install_menu_entry() -> Result<PathBuf> {
 /// Installs the service so that it starts at login, and starts it now if
 /// asked.
 pub fn install(start: bool) -> Result<PathBuf> {
+    if in_flatpak() {
+        bail!("this is the Flatpak: turn on \"Start when I log in\" in Klinke's settings instead");
+    }
     if !state().available {
         bail!(
             "systemd's user services are not available here. Add `{} speakers` to your desktop's autostart instead",
@@ -284,7 +328,9 @@ pub fn uninstall() -> Result<Vec<PathBuf>> {
 
 /// Turns starting at login on or off, for the control panel's switch.
 pub fn set_autostart(on: bool) -> Result<()> {
-    if on {
+    if in_flatpak() {
+        set_flatpak_autostart(on)
+    } else if on {
         // Already running, perhaps in a terminal: it takes over at the next login.
         install(false).map(|_| ())
     } else if state().installed {

@@ -867,6 +867,37 @@ fn note_running() {
     }
 }
 
+/// Shows the control panel in its window where there is one that works, or
+/// else in the browser.
+fn show_panel(url: &str) {
+    match service::window_program() {
+        Some(program) if opened_window(&program, url) => println!("Opening the control panel: {url}"),
+        _ => open_in_browser(url),
+    }
+}
+
+/// A window that cannot open (GTK missing, no display) gives up right away; one
+/// that hands over to a window already open is done just as fast, but succeeds.
+fn opened_window(program: &std::path::Path, url: &str) -> bool {
+    let started = std::process::Command::new(program)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
+    let Ok(mut window) = started else { return false };
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < deadline {
+        match window.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
 fn open_in_browser(url: &str) {
     let opened = std::process::Command::new("xdg-open")
         .arg(url)
@@ -940,7 +971,7 @@ fn open_panel(from_menu: bool) -> Result<()> {
         ),
     };
     match running.panel {
-        Some(url) => open_in_browser(&url),
+        Some(url) => show_panel(&url),
         None => bail!("the control panel is turned off; turn it on with `klinke config set panel.enabled true`"),
     }
     Ok(())
@@ -965,10 +996,13 @@ fn start() -> Result<()> {
         println!("Klinke is already running.");
         return Ok(());
     }
-    if !service::state().installed {
+    if instance::in_flatpak() {
+        start_in_flatpak()?;
+    } else if service::state().installed {
+        service::start()?;
+    } else {
         bail!("the background service is not installed yet; `klinke install` installs and starts it");
     }
-    service::start()?;
     match wait_until_running(Duration::from_secs(10)) {
         Some(running) => {
             println!("Klinke is running.");

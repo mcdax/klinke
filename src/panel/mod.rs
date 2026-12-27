@@ -29,7 +29,7 @@ use crate::config::Config;
 use crate::ma::api::Api;
 use crate::speakers::{Command, Shared};
 use crate::sonos::control;
-use crate::{doctor, logbuf, net, service};
+use crate::{doctor, instance, logbuf, net, service};
 
 const PAGE: &str = include_str!("ui.html");
 const ICON: &str = include_str!("../../assets/klinke.svg");
@@ -255,6 +255,7 @@ fn system_json(state: &State) -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "hostname": net::hostname(),
         "autostart": service::state(),
+        "flatpak": instance::in_flatpak(),
         "devices": devices,
         "microphones": microphones,
         "default_microphone": routing::default_source().ok(),
@@ -481,7 +482,7 @@ struct Autostart {
 fn set_autostart(request: &Request) -> Result<Value> {
     let wanted: Autostart = body(request)?;
     service::set_autostart(wanted.enabled)?;
-    if wanted.enabled {
+    if wanted.enabled && !instance::in_flatpak() {
         let _ = service::install_menu_entry();
     }
     Ok(json!({ "ok": true, "autostart": service::state() }))
