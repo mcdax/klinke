@@ -86,6 +86,13 @@ pub fn announce(panel: Option<String>) {
     }
 }
 
+/// Whether this is the Flatpak. There every `flatpak run` counts its processes
+/// on its own, so the note's process id means nothing to another one, and
+/// there is no systemd to start the service with.
+pub fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+}
+
 pub fn withdraw() {
     let _ = std::fs::remove_file(note_path());
 }

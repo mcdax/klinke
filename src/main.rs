@@ -917,6 +917,11 @@ fn open_panel(from_menu: bool) -> Result<()> {
     let running = match instance::running() {
         Some(running) => running,
         None if instance::is_locked() => bail!("a `klinke stream` is running, which has no control panel"),
+        None if instance::in_flatpak() => {
+            println!("Starting Klinke…");
+            start_in_flatpak()?;
+            wait_until_running(Duration::from_secs(10)).context("Klinke did not come up")?
+        }
         None if service::state().installed => {
             println!("Starting Klinke…");
             service::start()?;
@@ -938,6 +943,20 @@ fn open_panel(from_menu: bool) -> Result<()> {
         Some(url) => open_in_browser(&url),
         None => bail!("the control panel is turned off; turn it on with `klinke config set panel.enabled true`"),
     }
+    Ok(())
+}
+
+/// Without systemd: a process of its own that outlives this one. The sandbox
+/// stays for as long as anything runs in it.
+fn start_in_flatpak() -> Result<()> {
+    std::process::Command::new(service::program()?)
+        .arg("speakers")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .context("could not start Klinke in the background")?;
     Ok(())
 }
 
@@ -970,6 +989,10 @@ fn stop() -> Result<()> {
         return Ok(());
     }
     match instance::running() {
+        Some(running) if instance::in_flatpak() => {
+            panel::client::post(&running, "/api/quit", &serde_json::json!({}))?;
+            println!("Stopped.");
+        }
         Some(running) => {
             // Started in a terminal: ask it to stop, as Ctrl+C would.
             let status = std::process::Command::new("kill").args(["-TERM", &running.pid.to_string()]).status()?;
