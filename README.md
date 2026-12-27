@@ -118,6 +118,10 @@ Your settings stay in `~/.config/klinke`.
   speaker's buffer runs dry just the same. Klinke measures what is missing.
   If that explains the stop, it starts the speaker again and leaves the trim
   as it is; the panel and a notification name the PC as the cause.
+- **The first time in a room** the sound is up to half a second behind. Once
+  the output has gone quiet, Klinke measures how much of that it can leave out,
+  without a sound and without a microphone, and the next sound comes sooner.
+  See [Measuring a room](#measuring-a-room).
 - **Groups:** if the room is grouped with others in the Sonos app at the
   time, the whole group plays.
 - **Another source:** if someone picks another source on the speaker,
@@ -178,10 +182,12 @@ klinke config edit                            # the file, in your editor
 | `stream.room`, `stream.source` | none, `virtual` | defaults for `klinke stream` |
 | `panel.enabled`, `panel.port` | true, 8008 | the control panel |
 | `desktop.notifications` | true | a notification when a room cannot start |
-| `calibrate.mic` | default input | the microphone for measuring |
+| `calibrate.auto` | true | measure a room by itself after its first use, without a sound (WAV) |
+| `calibrate.mic` | default input | the microphone, for measuring with one |
 | `rooms.NAME.enabled` | true | offer the room as an output |
 | `rooms.NAME.max_volume` | `volume.max` | the room's own loudest volume |
-| `rooms.NAME.trim_wav_ms`, `…trim_aac_ms` | built in | the room's trim, as measured, or lowered after the speaker stopped right after the start |
+| `rooms.NAME.trim_wav_ms`, `…trim_aac_ms` | none for WAV, 6500 for AAC | the room's trim, as measured, or lowered after the speaker stopped right after the start |
+| `rooms.NAME.untrimmed_wav_ms` | as measured | the room's delay without a trim; only used to show the delay |
 
 `volume.max` is worth a look: with 60, the PC's slider at 100 % is Sonos
 volume 60, so a slip on the volume keys cannot get loud.
@@ -204,7 +210,7 @@ klinke scan            # list rooms
 klinke apps            # what is playing, and the names --app matches
 klinke devices         # audio devices --source can capture
 klinke volume -r Kitchen 30      # a room's Sonos volume; +5 / -5 work too
-klinke calibrate -r Kitchen      # measure a room's delay limit (see "Delay")
+klinke calibrate -r Kitchen      # measure a room's delay limit, silently
 klinke restore         # clean up after a crash
 ```
 
@@ -240,7 +246,7 @@ and prints the URL, which is handy for testing with VLC or curl.
 
 | Format | Bandwidth | Delay | Notes |
 |---|---|---|---|
-| `wav` (default) | ~1.5 Mbit/s | **~0.2 s** | Lossless 16-bit. Best for video and games; needs a solid network. |
+| `wav` (default) | ~1.5 Mbit/s | **~0.2 s**, once measured | Lossless 16-bit. Best for video and games; needs a solid network. |
 | `aac` | 64–320 kbps | ~0.6 s | Sonos plays it as internet radio. The most forgiving on weak Wi-Fi. |
 | `mp3` | up to 320 kbps | ~7 s | Also played as internet radio; its buffer is not trimmed. |
 
@@ -268,36 +274,39 @@ The delays above were measured with a microphone on a Sonos One stereo pair:
 short beeps went into Klinke, and the time until the microphone heard them
 was recorded.
 
-| Format | Untrimmed | With the default trim |
+| Format | Untrimmed | Trimmed |
 |---|---|---|
-| WAV | 525 ms | 212 ms |
-| AAC | 7.1 s | 0.58 s |
+| WAV | 525 ms | 212 ms (300 ms skipped) |
+| AAC | 7.1 s | 0.58 s (6.5 s skipped, the default) |
 
 Most of the untrimmed delay is the speaker's own start-up buffer. Before it
 starts playing, a Sonos collects about 0.4 s of a WAV stream, or about 7 s of
 AAC, which it treats as internet radio. After that it plays what arrives and
 never builds the buffer back up.
 
-So once the speaker is playing, Klinke leaves out a piece of the stream:
-300 ms for WAV and 6.5 s for AAC by default. It takes silence when it can, and
+So once the speaker is playing, Klinke leaves out a piece of the stream, the
+"trim". For AAC that is 6.5 s by default. For WAV it is whatever was
+[measured](#measuring-a-room) for the room, and nothing before that, because
+speakers differ too much for one value to suit them all. It takes silence when it can, and
 otherwise cuts once with a short fade, a few seconds into the stream. The
 delay stays low for the rest of the session. If the speaker reconnects, the
 trim happens again.
 
-Skipping more than the speaker has buffered makes it drop out. With WAV that
-happened at 375 ms, and 350 ms was still clean. Different Sonos models may
-buffer differently, and a weak network needs more buffer. `latency.mode`
+Skipping more than the speaker has buffered makes it drop out. On the One pair
+that happened at 375 ms with WAV, and 350 ms was still clean. A Beam and a
+Play:1 stopped with 169 ms skipped and played on with 150 ms: they buffer
+about 0.3 s less, which puts them at about 0.2 s with nothing skipped at all.
+A weak network needs more buffer. `latency.mode`
 chooses how close to the limit to go:
 
 | Mode | Trim | When |
 |---|---|---|
-| `low` | the room's measured trim, else the default | the shortest delay |
+| `low` | the room's measured trim; until then none (WAV) or 6.5 s (AAC) | the shortest delay |
 | `balanced` | 100 ms (WAV) or 300 ms (AAC) less | the sound sometimes drops out |
 | `stable` | none | nothing else helps; the delay is the untrimmed one |
 
 A speaker with a smaller buffer than the trim assumes stops by itself within
-seconds. A Sonos Beam did so with 200 ms and 300 ms, and played on with 100 ms.
-When a speaker stops within three minutes of the start, Klinke takes that as
+seconds. When a speaker stops within three minutes of the start, Klinke takes that as
 a trim too deep for it and lowers the room's trim a step, as described under
 [Everyday use](#everyday-use). It only ever lowers it; to go closer to the
 limit again, measure the room. If the PC dropped sound at the time, the trim
@@ -312,7 +321,7 @@ sound output, a microphone in the room, two or three runs each.
 
 | Way | Delay |
 |---|---|
-| Klinke, `wav` | **0.24 s** |
+| Klinke, `wav`, room measured | **0.24 s** |
 | [sinkrill](https://github.com/amoshydra/sinkrill) 0.4.0, as it comes | 0.51 s |
 | PipeWire's AirPlay output, `raop.latency.ms = 300` | 0.57 s |
 | PipeWire's AirPlay output, as it comes | 1.8 s |
@@ -324,17 +333,34 @@ first run stayed silent. Other speakers and networks will give other numbers.
 
 ### Measuring a room
 
-With any microphone near the speaker, Klinke can find a room's limit
-itself. In the control panel: the room's "Details", then "Measure with a
-microphone". Or, with the background service stopped:
+With WAV, Klinke finds a room's limit without a microphone and without a
+sound. It does so by itself: when a room has played WAV for the first time and
+its output has gone quiet, the measurement starts, takes about two minutes and
+gives way as soon as there is something to play. Turn that off with
+`calibrate.auto = false`.
+
+To start it yourself, or to repeat it: the room's "Details" in the control
+panel, then "Measure this room". Or, with the background service stopped:
 
 ```sh
-klinke calibrate -r Office --mic usb          # WAV, about 2 minutes
-klinke calibrate -r Office --mic usb -f aac   # AAC, about 4 minutes
+klinke calibrate -r Office                    # WAV, without a sound
+klinke calibrate -r Office --mic usb          # WAV, with a microphone
+klinke calibrate -r Office --mic usb -f aac   # AAC, always with a microphone
 ```
 
-How it works:
-1. It plays short beeps through the room and records the stream and the
+How it works without a microphone:
+1. Klinke plays the room noise far too quiet to hear, the smallest step
+   16-bit sound has, and skips a piece of it.
+2. A speaker whose buffer runs dry stops by itself after about 13 seconds
+   and says so over the network. One that keeps playing had enough.
+3. Klinke halves the range between the two until it is 20 ms wide, and tries
+   the lowest failure a second time.
+4. It saves the longest trim that kept playing, less 200 ms. The speaker only
+   gives up well after the sound has begun to suffer, about 100 ms on the
+   One pair, and the rest is reserve for the network.
+
+A microphone near the speaker hears the dropouts themselves:
+1. Klinke plays short beeps through the room and records the stream and the
    microphone together.
 2. It measures once untrimmed, then trims a little more on each fresh
    connection until beeps go missing or arrive late. It then checks once
@@ -343,22 +369,13 @@ How it works:
    for WAV, 200 ms for AAC. It never saves more than a trim that measured
    clean.
 
-The result is saved as the room's `trim_wav_ms` or `trim_aac_ms` and used from
-then on. `--mic` takes part of the microphone's name; without it, the one in
-the settings or the default input is used. Measuring needs PipeWire's
-`pw-play`, `pw-record` and `pw-link`.
+For WAV both ways came to the same trim on the One pair, within 10 ms. AAC
+needs the microphone, because a speaker short of AAC does not say so.
 
-```console
-$ klinke calibrate -r Office --mic usb -f aac
-Calibrating Office for AAC 256 kbps with the microphone "USB Microphone".
-  trim     0 ms: delay  7083 ms   clean
-  trim  5583 ms: delay  1481 ms   clean
-  …
-  trim  6583 ms: delay   485 ms   clean
-  trim  6833 ms: delay   235 ms   6 of 8 beeps, spread 3 ms
-  trim  6708 ms: delay   360 ms   clean
-Clean up to 6708 ms. Saved 6633 ms for Office (AAC 256 kbps), for a delay of about 450 ms.
-```
+The result is saved as the room's `trim_wav_ms` or `trim_aac_ms` and used from
+then on. `--mic` takes part of the microphone's name; without a name, the one
+in the settings or the default input is used. Measuring with a microphone
+needs PipeWire's `pw-play`, `pw-record` and `pw-link`.
 
 ## How it works
 

@@ -93,11 +93,15 @@ impl Format {
     ///
     /// Measured acoustically on a Sonos One stereo pair: WAV starts with 525 ms
     /// of delay and drops out once more than about 400 ms is skipped. AAC
-    /// starts at 7.1 s and was stable with 6.7 s skipped. The defaults keep
-    /// some headroom below those limits.
+    /// starts at 7.1 s and was stable with 6.7 s skipped.
+    ///
+    /// Other models buffer less WAV: a Beam and a Play:1 stop by themselves
+    /// from 150-170 ms on, and a buffer that low is likely to drop out before
+    /// that. So WAV is not trimmed until the room has been measured, which
+    /// the service does by itself after the first use (see `calibrate`).
     pub fn default_trim(self) -> Duration {
         match self {
-            Format::Wav => Duration::from_millis(300),
+            Format::Wav => Duration::ZERO,
             Format::Aac => Duration::from_millis(6500),
             Format::Mp3 => Duration::ZERO,
         }
@@ -123,7 +127,8 @@ impl Format {
     }
 
     /// The delay a listener gets when nothing is trimmed, for estimates
-    /// shown to the user (measured on a Sonos One pair).
+    /// shown to the user as long as the room has not been measured (it was a
+    /// Sonos One pair).
     pub fn untrimmed_delay(self) -> Duration {
         match self {
             Format::Wav => Duration::from_millis(525),

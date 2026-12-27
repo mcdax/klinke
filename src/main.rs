@@ -120,7 +120,7 @@ enum Command {
         #[arg(allow_negative_numbers = true)]
         level: Option<String>,
     },
-    /// Find how far a room's delay can be cut, by listening with a microphone
+    /// Find how far a room's delay can be cut: silently, or with a microphone
     Calibrate(CalibrateArgs),
     /// Remove a Klinke virtual output left behind by a crash
     Restore,
@@ -194,9 +194,11 @@ struct SpeakersArgs {
 struct CalibrateArgs {
     #[command(flatten)]
     target: Target,
-    /// Microphone near the speaker: part of its name (see `klinke devices`).
-    /// Default: the one in the settings, else the default input
-    #[arg(long, value_name = "NAME")]
+    /// Beep and listen with a microphone near the speaker, instead of
+    /// measuring silently: part of its name (see `klinke devices`), or
+    /// nothing for the one in the settings, else the default input. AAC
+    /// always needs one
+    #[arg(long, value_name = "NAME", num_args = 0..=1, default_missing_value = "")]
     mic: Option<String>,
     /// Format to calibrate for; trims are kept per format [default: wav]
     #[arg(short, long, value_enum)]
@@ -223,7 +225,7 @@ struct EncodingArgs {
     sample_rate: Option<u32>,
     /// Milliseconds of the speaker's start-up buffer to skip once it plays,
     /// to cut the delay (default: what `calibrate` found for the room, else
-    /// wav 300, aac 6500; 0 turns it off). Too much makes the speaker drop out.
+    /// wav 0, aac 6500; 0 turns it off). Too much makes the speaker drop out.
     #[arg(long, value_name = "MS")]
     trim: Option<u64>,
     /// Port for the HTTP stream; a free one is used if it is taken

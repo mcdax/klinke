@@ -390,7 +390,7 @@ struct CalibrationRequest {
 
 fn start_calibration(request: &Request, state: &State) -> Result<Value> {
     let wanted: CalibrationRequest = body(request)?;
-    if state.shared.calibration().is_some_and(|c| c.running) {
+    if state.shared.calibration().is_some_and(|c| c.running && !c.automatic) {
         bail!("a calibration is already running");
     }
     command(state, Command::Calibrate { room: wanted.room, mic: wanted.mic.filter(|m| !m.is_empty()) })

@@ -194,12 +194,20 @@ impl Default for Desktop {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Calibrate {
+    /// Measure a room silently after its first use, if it has no trim yet.
+    pub auto: bool,
     /// Part of the name of the microphone to calibrate with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mic: Option<String>,
+}
+
+impl Default for Calibrate {
+    fn default() -> Self {
+        Calibrate { auto: true, mic: None }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -213,6 +221,10 @@ pub struct RoomConfig {
     pub trim_wav_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trim_aac_ms: Option<u64>,
+    /// How far behind the room is with WAV and nothing trimmed, as measured;
+    /// for the delay shown to the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untrimmed_wav_ms: Option<u64>,
 }
 
 impl Default for RoomConfig {
@@ -222,6 +234,7 @@ impl Default for RoomConfig {
             max_volume: None,
             trim_wav_ms: None,
             trim_aac_ms: None,
+            untrimmed_wav_ms: None,
         }
     }
 }
@@ -451,6 +464,9 @@ impl Config {
             if room.trim_wav_ms.is_some_and(|ms| ms > MAX_TRIM_MS) || room.trim_aac_ms.is_some_and(|ms| ms > MAX_TRIM_MS) {
                 bail!("rooms.{name}: a trim must be at most {MAX_TRIM_MS} ms");
             }
+            if room.untrimmed_wav_ms.is_some_and(|ms| ms > MAX_TRIM_MS) {
+                bail!("rooms.{name}.untrimmed_wav_ms must be at most {MAX_TRIM_MS}");
+            }
         }
         Ok(())
     }
@@ -580,6 +596,21 @@ impl Config {
         }
     }
 
+    /// How far behind a room is with nothing trimmed: as measured, else the
+    /// usual for the format.
+    pub fn untrimmed_delay(&self, room: &str, format: Format) -> Duration {
+        match self.room(room).and_then(|r| r.untrimmed_wav_ms) {
+            Some(ms) if format == Format::Wav => Duration::from_millis(ms),
+            _ => format.untrimmed_delay(),
+        }
+    }
+
+    /// Whether the service measures rooms by itself. Only WAV can be measured
+    /// without a sound, and it is no use if nothing is skipped anyway.
+    pub fn measures_by_itself(&self) -> bool {
+        self.calibrate.auto && self.encoding.format == Format::Wav && self.latency.mode != DelayMode::Stable
+    }
+
     /// Sets one option from text, e.g. `encoding.format` to `wav`, or
     /// `rooms.Küche.max_volume` to `60`.
     pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
@@ -664,7 +695,7 @@ impl Config {
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
         match path.as_slice() {
             ["latency", "trim_ms"] | ["stream", "room"] | ["calibrate", "mic"] => true,
-            ["rooms", _, field] => matches!(*field, "max_volume" | "trim_wav_ms" | "trim_aac_ms"),
+            ["rooms", _, field] => matches!(*field, "max_volume" | "trim_wav_ms" | "trim_aac_ms" | "untrimmed_wav_ms"),
             _ => false,
         }
     }
@@ -730,7 +761,7 @@ impl Config {
         line("");
         line("[latency]");
         line("# How much of a speaker's start-up buffer is skipped to cut the delay:");
-        line("#   \"low\"       the room's own trim (see [rooms]), else wav 300 ms, aac 6500 ms");
+        line("#   \"low\"       the room's own trim (see [rooms]), else wav 0 ms, aac 6500 ms");
         line("#   \"balanced\"  100 ms (wav) or 300 ms (aac) less, for fewer dropouts on Wi-Fi");
         line("#   \"stable\"    nothing is skipped: about 0.5 s of delay with wav, 7 s with aac");
         line(&format!("mode = {}", toml_string(mode_key(l.mode))));
@@ -788,7 +819,10 @@ impl Config {
         line(&format!("notifications = {}", self.desktop.notifications));
         line("");
         line("[calibrate]");
-        line("# Part of the name of the microphone `klinke calibrate` listens with.");
+        line("# Measure how much a room can skip, without a sound, after its first use.");
+        line("# This is for wav, and for rooms without a trim of their own.");
+        line(&format!("auto = {}", self.calibrate.auto));
+        line("# Part of the name of the microphone `klinke calibrate --mic` listens with.");
         line(&optional("mic", self.calibrate.mic.as_deref().map(toml_string), "\"usb\""));
         line("");
         line("# Settings per room go into [rooms.\"Name\"], with the name `klinke scan` shows:");
@@ -797,6 +831,8 @@ impl Config {
         line("#   trim_wav_ms   the room's trim for wav, as found by `klinke calibrate`,");
         line("#                 or lowered by Klinke when the speaker stopped right after the start");
         line("#   trim_aac_ms   the same for aac");
+        line("#   untrimmed_wav_ms   the room's delay with wav and nothing trimmed, as measured;");
+        line("#                 only used to show the delay");
         for (name, room) in &self.rooms {
             line("");
             line(&format!("[rooms.{}]", toml_key(name)));
@@ -805,6 +841,7 @@ impl Config {
                 ("max_volume", room.max_volume.map(u64::from)),
                 ("trim_wav_ms", room.trim_wav_ms),
                 ("trim_aac_ms", room.trim_aac_ms),
+                ("untrimmed_wav_ms", room.untrimmed_wav_ms),
             ] {
                 if let Some(value) = value {
                     line(&format!("{key} = {value}"));
@@ -936,7 +973,7 @@ mod tests {
 
         assert_eq!(config.trim(flag, Some("Bad"), Format::Wav), (Duration::from_millis(100), TrimSource::Flag));
         assert_eq!(config.trim(None, Some("bad"), Format::Wav), (Duration::from_millis(250), TrimSource::Room));
-        assert_eq!(config.trim(None, Some("Küche"), Format::Wav), (Duration::from_millis(300), TrimSource::Default));
+        assert_eq!(config.trim(None, Some("Küche"), Format::Wav), (Duration::ZERO, TrimSource::Default));
         assert_eq!(ms(config.trim(None, None, Format::Aac).0), 6500);
         assert_eq!(config.trim(flag, None, Format::Mp3), (Duration::ZERO, TrimSource::Unsupported));
 

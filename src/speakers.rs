@@ -13,7 +13,7 @@
 //! is published as a `Snapshot`, which the control panel and `klinke
 //! status` show.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr};
 use std::process::{Command as Process, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +71,8 @@ const BACKOFF_LIMIT: u32 = 6;
 /// How long the panel says that a room's trim was lowered, or that the PC
 /// dropped sound.
 const LOWERED_SHOWN: Duration = Duration::from_secs(60 * 60);
+/// A room is measured by itself this long after it was last used.
+const MEASURE_AFTER: Duration = Duration::from_secs(3);
 /// How long the test sound may take to claim the speaker without sound.
 const TEST_SOUND_CLAIM: Duration = Duration::from_secs(20);
 /// A WAV stream that falls behind this often within `FALLBACK_WINDOW` is
@@ -113,6 +115,7 @@ pub enum Command {
     Rescan,
     /// Play the test sound in a room.
     TestSound(String),
+    /// Measure a room: with this microphone, or silently.
     Calibrate {
         room: String,
         mic: Option<String>,
@@ -348,7 +351,7 @@ impl Service {
                     }
                     Command::TestSound(room) => daemon.test_sound(&room),
                     Command::Calibrate { room, mic } => daemon.start_calibration(&room, mic),
-                    Command::CancelCalibration => daemon.cancel_calibration(),
+                    Command::CancelCalibration => daemon.give_up_calibration(),
                     Command::CalibrationEnded => daemon.calibration_ended(),
                     Command::Restart => {
                         info!("Restarting");
@@ -551,6 +554,15 @@ struct Ctx<'a> {
     config: &'a Config,
 }
 
+/// A calibration in progress.
+struct Calibration {
+    room: String,
+    /// Started by the service itself: it gives way to any sound.
+    automatic: bool,
+    cancel: Arc<AtomicBool>,
+    handle: JoinHandle<()>,
+}
+
 struct Daemon {
     shared: Arc<Shared>,
     /// The settings in use.
@@ -584,7 +596,11 @@ struct Daemon {
     settings_stamp: Option<(SystemTime, u64)>,
     settings_checked: Instant,
 
-    calibration: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
+    calibration: Option<Calibration>,
+    /// Asked for while the service was measuring by itself: comes next.
+    next_calibration: Option<(String, Option<String>)>,
+    /// Rooms the service has tried to measure in vain, or was told not to.
+    measured_in_vain: HashSet<String>,
     /// When to start afresh, after a change that needs it.
     restart_at: Option<Instant>,
 }
@@ -617,6 +633,8 @@ impl Daemon {
             settings_stamp: settings_stamp(),
             settings_checked: Instant::now(),
             calibration: None,
+            next_calibration: None,
+            measured_in_vain: HashSet::new(),
             restart_at: None,
         }
     }
@@ -642,6 +660,7 @@ impl Daemon {
                 }
             }
             self.save_lowered();
+            self.measure_by_itself(now);
         }
         self.publish();
     }
@@ -923,7 +942,7 @@ impl Daemon {
         while index < self.outputs.len() {
             let name = self.outputs[index].zone.name.clone();
             let known = self.zones.iter().any(|z| same_name(&z.name, &name));
-            let busy = matches!(self.outputs[index].state, State::Playing(_) | State::Calibrating);
+            let busy = matches!(self.outputs[index].state, State::Playing(_) | State::Calibrating(_));
             if !self.offered(&name) || (!known && !busy) {
                 let mut output = self.outputs.remove(index);
                 if let Some(server) = &self.server {
@@ -983,26 +1002,84 @@ impl Daemon {
         });
     }
 
-    fn start_calibration(&mut self, room: &str, mic: Option<String>) {
-        if self.calibration.is_some() {
+    /// Measures a room that has been used and has no trim of its own yet,
+    /// silently, and gives way as soon as there is something to play.
+    fn measure_by_itself(&mut self, now: Instant) {
+        if let Some(running) = &self.calibration {
+            if !running.automatic {
+                return;
+            }
+            let output = self.outputs.iter().find(|o| same_name(&o.zone.name, &running.room));
+            let needed = output.is_none_or(|output| match &output.state {
+                State::Calibrating(Some(ear)) => ear.hears_something(),
+                State::Calibrating(None) => output.busy(&self.streams),
+                _ => true,
+            });
+            if needed || !self.config.measures_by_itself() {
+                running.cancel.store(true, Ordering::SeqCst);
+            }
             return;
         }
+        let config = &self.config;
+        let due = self.outputs.iter_mut().find_map(|output| {
+            let quiet = match &output.state {
+                State::Idle => true,
+                State::Listening(ear) => !ear.hears_something(),
+                _ => false,
+            };
+            if !quiet || output.used.as_ref().is_none_or(|used| now.duration_since(used.until) < MEASURE_AFTER) {
+                return None;
+            }
+            let used = output.used.take()?;
+            let unmeasured = config.trim(None, Some(&used.coordinator), Format::Wav).1 == TrimSource::Default;
+            (config.measures_by_itself() && unmeasured && !self.measured_in_vain.contains(&output.zone.name))
+                .then(|| (output.zone.name.clone(), used.path))
+        });
+        if let Some((room, path)) = due {
+            self.begin_calibration(&room, None, Some(path));
+        }
+    }
+
+    /// The user asks for a calibration.
+    fn start_calibration(&mut self, room: &str, mic: Option<String>) {
+        match &self.calibration {
+            Some(running) if running.automatic => {
+                running.cancel.store(true, Ordering::SeqCst);
+                self.next_calibration = Some((room.to_string(), mic));
+            }
+            Some(_) => {}
+            None => self.begin_calibration(room, mic, None),
+        }
+    }
+
+    /// `after` is the stream the speaker played last, if the service measures
+    /// by itself: it only does while the speaker still has that selected.
+    fn begin_calibration(&mut self, room: &str, mic: Option<String>, after: Option<String>) {
+        let automatic = after.is_some();
         let mut status = calibrate::Status {
             room: room.to_string(),
             format: self.config.encoding().describe(),
+            automatic,
             ..Default::default()
         };
-        match self.prepare_calibration(room, mic, &mut status) {
-            Ok(()) => status.running = true,
-            Err(e) => {
-                warn!("Cannot calibrate {room}: {e:#}");
-                status.error = Some(format!("{e:#}"));
+        if let Err(e) = self.prepare_calibration(room, mic, after, &mut status) {
+            warn!("Cannot calibrate {room}: {e:#}");
+            if automatic {
+                self.measured_in_vain.insert(room.to_string());
+                return;
             }
+            status.error = Some(format!("{e:#}"));
+            *lock(&self.shared.calibration) = Some(status);
         }
-        *lock(&self.shared.calibration) = Some(status);
     }
 
-    fn prepare_calibration(&mut self, room: &str, mic: Option<String>, status: &mut calibrate::Status) -> Result<()> {
+    fn prepare_calibration(
+        &mut self,
+        room: &str,
+        mic: Option<String>,
+        after: Option<String>,
+        status: &mut calibrate::Status,
+    ) -> Result<()> {
         let encoding = self.config.encoding();
         if !encoding.format.supports_trim() {
             bail!("mp3 is not trimmed, so there is nothing to calibrate; choose wav or aac first");
@@ -1010,44 +1087,60 @@ impl Daemon {
         let zone = self.zones.iter().find(|z| same_name(&z.name, room)).cloned().context("that room is not known")?;
         let server = self.server.clone().context("the stream server is not running")?;
         let chosen = mic.is_some();
-        let mic = calibrate::find_microphone(mic.as_deref().or(self.config.calibrate.mic.as_deref()))?;
-        status.microphone = mic.description.clone();
+        // Only WAV can be measured without a microphone.
+        let mic = if chosen || encoding.format != Format::Wav {
+            Some(calibrate::find_microphone(mic.as_deref().or(self.config.calibrate.mic.as_deref()))?)
+        } else {
+            None
+        };
+        status.microphone = mic.as_ref().map(|m| m.description.clone()).unwrap_or_default();
         let target = current_room(&zone);
         let local = match self.config.fixed_address() {
             Some(address) => IpAddr::V4(address),
             None => net::local_ip_for(target.coordinator.ip)?,
         };
-        // The room is busy from here on; whatever plays to its output waits.
-        if let Some(output) = self.outputs.iter_mut().find(|o| same_name(&o.zone.name, room)) {
-            output.release(&server, true);
-            output.state = State::Calibrating;
-        }
-
+        let automatic = after.is_some();
         let block = self.config.capture_block();
-        let mic_name = mic.name.clone();
+        let mic_name = mic.as_ref().map(|m| m.name.clone());
         let cancel = Arc::new(AtomicBool::new(false));
+        let (begin, begun) = mpsc::channel::<()>();
         let (shared, stop) = (Arc::clone(&self.shared), Arc::clone(&cancel));
+        let stream_server = Arc::clone(&server);
         let work = move || {
+            // Until the service has let go of the room and shows the status.
+            let _ = begun.recv();
             let job = calibrate::Job {
                 room: &target,
                 encoding,
                 block,
-                mic: &mic,
-                server: &server,
+                mic: mic.as_ref(),
+                server: &stream_server,
                 local,
             };
             let progress = Arc::clone(&shared);
-            let result = calibrate::calibrate(&job, &stop, &mut |trial| {
-                if let Some(status) = lock(&progress.calibration).as_mut() {
-                    status.trials.push(*trial);
+            let free = match &after {
+                Some(path) if !control::plays(&target.coordinator, path) => {
+                    Err(calibrate::Failure::Interrupted { room: target.name.clone() }.into())
                 }
+                _ => Ok(()),
+            };
+            let result = free.and_then(|()| {
+                calibrate::calibrate(&job, &stop, &mut |trial| {
+                    debug!("{}: {}", target.name, trial.describe().trim());
+                    if let Some(status) = lock(&progress.calibration).as_mut() {
+                        status.trials.push(*trial);
+                    }
+                })
             });
             let saved = result.and_then(|outcome| {
-                let trim = Duration::from_millis(outcome.saved_ms);
                 shared.update(|config| {
-                    config.room_mut(&target.coordinator.name).set_trim(encoding.format, Some(trim));
+                    outcome.save(config.room_mut(&target.coordinator.name), encoding.format);
                     Ok(())
                 })?;
+                info!(
+                    "{}: skipping {} ms from now on; the sound is about {} ms behind",
+                    target.name, outcome.saved_ms, outcome.delay_ms
+                );
                 Ok(outcome)
             });
             if let Some(status) = lock(&shared.calibration).as_mut() {
@@ -1070,12 +1163,32 @@ impl Daemon {
             shared.command(Command::CalibrationEnded);
         };
         let handle = thread::Builder::new().name("calibration".into()).spawn(work).context("could not start the calibration")?;
-        self.calibration = Some((cancel, handle));
-        info!("Calibrating {room}");
+        // The room is busy from here on; whatever plays to its output waits.
+        // The service listens on if it measures by itself, to give way.
+        if let Some(output) = self.outputs.iter_mut().find(|o| same_name(&o.zone.name, room)) {
+            output.used = None;
+            let ear = match std::mem::replace(&mut output.state, State::Idle) {
+                State::Listening(ear) if automatic => Some(ear),
+                state => {
+                    output.state = state;
+                    output.release(&server, true);
+                    None
+                }
+            };
+            output.state = State::Calibrating(ear);
+        }
+        self.calibration = Some(Calibration { room: room.to_string(), automatic, cancel, handle });
+        *lock(&self.shared.calibration) = Some(calibrate::Status { running: true, ..status.clone() });
+        let _ = begin.send(());
+        if automatic {
+            info!("{room}: measuring how much of the speaker's buffer can be skipped; there is nothing to hear");
+        } else {
+            info!("Calibrating {room}");
+        }
         // Remember a microphone that was picked, for next time.
-        if chosen && self.config.calibrate.mic.as_deref() != Some(mic_name.as_str()) {
+        if chosen && self.config.calibrate.mic != mic_name {
             let remembered = self.shared.update(|config| {
-                config.calibrate.mic = Some(mic_name);
+                config.calibrate.mic = mic_name;
                 Ok(())
             });
             if let Err(e) = remembered {
@@ -1086,20 +1199,49 @@ impl Daemon {
     }
 
     fn cancel_calibration(&mut self) {
-        if let Some((cancel, _)) = &self.calibration {
-            cancel.store(true, Ordering::SeqCst);
+        self.next_calibration = None;
+        if let Some(running) = &self.calibration {
+            running.cancel.store(true, Ordering::SeqCst);
         }
     }
 
-    fn calibration_ended(&mut self) {
-        if let Some((_, handle)) = self.calibration.take() {
-            let _ = handle.join();
+    /// The user cancels it: the service does not start over by itself.
+    fn give_up_calibration(&mut self) {
+        if let Some(running) = self.calibration.as_ref().filter(|c| c.automatic) {
+            self.measured_in_vain.insert(running.room.clone());
         }
+        self.cancel_calibration();
+    }
+
+    fn calibration_ended(&mut self) {
+        let Some(ended) = self.calibration.take() else {
+            return;
+        };
+        let _ = ended.handle.join();
         for output in &mut self.outputs {
-            if matches!(output.state, State::Calibrating) {
-                output.state = State::Idle;
-                output.retry_at = None;
+            output.state = match std::mem::replace(&mut output.state, State::Idle) {
+                State::Calibrating(ear) => {
+                    output.retry_at = None;
+                    ear.map_or(State::Idle, State::Listening)
+                }
+                other => other,
+            };
+        }
+        if ended.automatic {
+            let mut status = lock(&self.shared.calibration);
+            if let Some(error) = status.as_ref().and_then(|s| s.error.clone()) {
+                // Nobody asked for it, so nobody is told. If something came
+                // in between, it is tried again after the next use.
+                let code = status.as_ref().and_then(|s| s.error_code.clone());
+                info!("{}: not measured: {error}", ended.room);
+                if !matches!(code.as_deref(), Some("cancelled" | "interrupted")) {
+                    self.measured_in_vain.insert(ended.room);
+                }
+                *status = None;
             }
+        }
+        if let Some((room, mic)) = self.next_calibration.take() {
+            self.begin_calibration(&room, mic, None);
         }
     }
 
@@ -1130,7 +1272,7 @@ impl Daemon {
                     Some(State::Playing(session)) if session.connected => RoomState::Playing,
                     Some(State::Playing(_)) => RoomState::Connecting,
                     Some(State::Released { .. }) => RoomState::Released,
-                    Some(State::Calibrating) => RoomState::Calibrating,
+                    Some(State::Calibrating(_)) => RoomState::Calibrating,
                     Some(State::Idle | State::Listening(_)) if output.is_some_and(|o| o.error.is_some()) => RoomState::Error,
                     // Listening for sound looks like being ready: it is.
                     Some(State::Idle | State::Listening(_)) => RoomState::Idle,
@@ -1152,7 +1294,11 @@ impl Daemon {
                         .and_then(|r| r.trim(format))
                         .unwrap_or_else(|| format.default_trim())
                         .as_millis() as u64,
-                    delay_ms: format.untrimmed_delay().saturating_sub(trim).as_millis() as u64,
+                    delay_ms: match session {
+                        Some(session) => session.delay,
+                        None => config.untrimmed_delay(&zone.name, format).saturating_sub(trim),
+                    }
+                    .as_millis() as u64,
                     max_volume: config.max_volume(&zone.name),
                     missing: self.missing.contains_key(&zone.name.to_lowercase()),
                     address: zone.speaker.ip.to_string(),
@@ -1261,9 +1407,9 @@ impl Daemon {
     }
 
     fn shutdown(&mut self) {
-        if let Some((cancel, handle)) = self.calibration.take() {
-            cancel.store(true, Ordering::SeqCst);
-            let _ = handle.join();
+        if let Some(running) = self.calibration.take() {
+            running.cancel.store(true, Ordering::SeqCst);
+            let _ = running.handle.join();
         }
         if let Some(server) = &self.server {
             for output in &mut self.outputs {
@@ -1376,6 +1522,16 @@ struct RoomOutput {
     /// When the speaker last ran dry because the PC dropped sound, for the
     /// panel.
     starved_at: Option<Instant>,
+    /// WAV was played, and the speaker has been released since.
+    used: Option<Used>,
+}
+
+/// What a room was used for last.
+struct Used {
+    /// Who played it: the room, or the coordinator of its group.
+    coordinator: String,
+    path: String,
+    until: Instant,
 }
 
 /// A trim lowered because the speaker ran dry.
@@ -1464,8 +1620,9 @@ enum State {
     /// Someone picked another source on the speaker. It is left alone until
     /// the output has gone quiet and something new starts.
     Released { ear: Option<Box<Ear>>, quiet_since: Option<Instant> },
-    /// A calibration has the room; the output waits.
-    Calibrating,
+    /// A calibration has the room; the output waits. If the service measures
+    /// by itself while a silent stream is open, it goes on listening.
+    Calibrating(Option<Box<Ear>>),
 }
 
 /// The encoder recording an output, and with it the knowledge of whether
@@ -1575,7 +1732,22 @@ impl RoomOutput {
             backoffs: 0,
             lowered_at: None,
             starved_at: None,
+            used: None,
         }
+    }
+
+    /// Whether an application has an unpaused stream on the output.
+    fn busy(&self, streams: &[AudioStream]) -> bool {
+        streams.iter().any(|s| s.sink == self.sink.index && !s.corked)
+    }
+
+    /// Notes that `session` is over because there is nothing to play.
+    fn note_use(&mut self, session: &Session, now: Instant) {
+        self.used = (session.ear.encoding.format == Format::Wav && session.connected).then(|| Used {
+            coordinator: session.speaker.name.clone(),
+            path: session.path.clone(),
+            until: now,
+        });
     }
 
     /// What the room is sent: the settings' encoding, or AAC after a fallback.
@@ -1596,8 +1768,8 @@ impl RoomOutput {
     /// `sinks` is only passed when it was just read, so a stale volume is
     /// never sent to the speaker.
     fn update(&mut self, streams: &[AudioStream], sinks: Option<&[SinkInfo]>, ctx: &Ctx, now: Instant) {
-        let busy = streams.iter().any(|s| s.sink == self.sink.index && !s.corked);
-        if self.fallback.as_ref().is_some_and(|f| now >= f.retry_at) && !matches!(self.state, State::Playing(_) | State::Calibrating) {
+        let busy = self.busy(streams);
+        if self.fallback.as_ref().is_some_and(|f| now >= f.retry_at) && !matches!(self.state, State::Playing(_) | State::Calibrating(_)) {
             // Not playing: whatever plays next starts with WAV. An ear that
             // records AAC is let go, so a new one records WAV.
             info!("{}: trying WAV again", self.zone.name);
@@ -1643,6 +1815,7 @@ impl RoomOutput {
                         Ok(claim) => {
                             self.error = None;
                             self.claim_until = None;
+                            self.used = None;
                             State::Playing(Box::new(Session::new((*ear).afresh(now), claim, ctx.config, now)))
                         }
                         Err(e) => {
@@ -1655,7 +1828,7 @@ impl RoomOutput {
                 }
             }
             State::Released { ear, quiet_since } => self.released(ear, quiet_since, busy, ctx, now),
-            State::Calibrating => State::Calibrating,
+            State::Calibrating(ear) => State::Calibrating(ear),
             State::Playing(mut session) => {
                 if let Some(volume) = &mut session.volume {
                     if let Some(info) = sinks.and_then(|s| s.iter().find(|s| s.index == self.sink.index)) {
@@ -1710,6 +1883,7 @@ impl RoomOutput {
         if session.no_streams_since.is_some_and(|since| now.duration_since(since) >= idle) {
             info!("{}: nothing playing any more; releasing the speaker", session.label);
             self.backoffs = 0;
+            self.note_use(&session, now);
             self.end(*session, ctx.server, true);
             return State::Idle;
         }
@@ -1725,6 +1899,7 @@ impl RoomOutput {
         if session.ear.quiet_for(now) >= idle {
             info!("{}: silent for a while; releasing the speaker until there is sound again", session.label);
             self.backoffs = 0;
+            self.note_use(&session, now);
             let ear = self.unplug(*session, ctx.server, true);
             return State::Listening(Box::new(ear.afresh(now)));
         }
@@ -1840,7 +2015,7 @@ impl RoomOutput {
         };
         self.backoffs += 1;
         let label = &session.label;
-        let delay = format.untrimmed_delay().saturating_sub(trim);
+        let delay = session.untrimmed_delay.saturating_sub(trim);
         warn!(
             "{label}: the speaker stopped soon after the start, so the trim was too deep for it; trimming {} ms instead of {} ms from now on",
             trim.as_millis(),
@@ -2003,7 +2178,7 @@ impl RoomOutput {
     fn release(&mut self, server: &StreamServer, stop_speaker: bool) {
         match std::mem::replace(&mut self.state, State::Idle) {
             State::Playing(session) => self.end(*session, server, stop_speaker),
-            State::Calibrating => self.state = State::Calibrating,
+            State::Calibrating(ear) => self.state = State::Calibrating(ear),
             // Dropping the ear stops its encoder.
             State::Idle | State::Listening(_) | State::Released { .. } => {}
         }
@@ -2015,6 +2190,7 @@ impl RoomOutput {
         match std::mem::replace(&mut self.state, State::Idle) {
             State::Released { quiet_since, .. } => self.state = State::Released { ear: None, quiet_since },
             State::Listening(_) => {}
+            State::Calibrating(_) => self.state = State::Calibrating(None),
             other => self.state = other,
         }
     }
@@ -2024,6 +2200,7 @@ impl Session {
     fn new(ear: Ear, claim: Claim, config: &Config, now: Instant) -> Self {
         let format = ear.encoding.format;
         let missing = ear.broadcast.missing();
+        let untrimmed_delay = config.untrimmed_delay(&claim.speaker.name, format);
         Session {
             ear,
             speaker: claim.speaker,
@@ -2034,8 +2211,8 @@ impl Session {
             volume: claim.volume,
             trim: claim.trim,
             trim_source: claim.trim_source,
-            untrimmed_delay: format.untrimmed_delay(),
-            delay: format.untrimmed_delay().saturating_sub(claim.trim),
+            untrimmed_delay,
+            delay: untrimmed_delay.saturating_sub(claim.trim),
             // The trim starts once the speaker surely plays, waits for
             // silence at most so long, and skipping live audio takes as long
             // as the audio skipped.
@@ -2193,9 +2370,14 @@ mod tests {
         let mut config = Config::default();
         config.latency.mode = DelayMode::Low;
 
-        // The built-in 300 ms becomes 250 ms, saved as such.
+        // Without a value of its own a room is not trimmed: nothing to lower.
         let (trim, source) = config.trim(None, Some("Schlafzimmer"), Format::Wav);
-        assert_eq!(source, TrimSource::Default);
+        assert_eq!((trim, source), (Duration::ZERO, TrimSource::Default));
+        assert!(backed_off(&config, Format::Wav, trim, source).is_none());
+
+        // 300 ms becomes 250 ms, saved as such.
+        config.room_mut("Schlafzimmer").set_trim(Format::Wav, Some(Duration::from_millis(300)));
+        let (trim, source) = config.trim(None, Some("Schlafzimmer"), Format::Wav);
         let (lower, stored) = backed_off(&config, Format::Wav, trim, source).unwrap();
         assert_eq!((lower, stored), (Duration::from_millis(250), Duration::from_millis(250)));
         config.room_mut("Schlafzimmer").set_trim(Format::Wav, Some(stored));
@@ -2214,6 +2396,7 @@ mod tests {
         // "balanced" takes its margin off the room value, so the saved value
         // keeps that margin and gives the lowered trim.
         config.latency.mode = DelayMode::Balanced;
+        config.room_mut("Küche").set_trim(Format::Wav, Some(Duration::from_millis(300)));
         let (trim, source) = config.trim(None, Some("Küche"), Format::Wav);
         let (lower, stored) = backed_off(&config, Format::Wav, trim, source).unwrap();
         config.room_mut("Küche").set_trim(Format::Wav, Some(stored));

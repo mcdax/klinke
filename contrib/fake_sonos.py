@@ -12,6 +12,10 @@ does when its buffer runs dry or someone presses stop on it.
 `curl http://127.0.0.1:PORT/slow/800` makes it fetch at most 800 kbit/s, like
 a speaker on a weak network; `/slow/0` lifts that again.
 
+With KLINKE_FAKE_BUFFER_MS=478 in the environment it has a start-up buffer of
+that size for WAV, and stops 12.7 s after more than that has been skipped, as
+the real ones do. That is what a silent `calibrate` measures.
+
 With SINK it also plays what it fetches (WAV only) into that output, through
 a 400 ms start-up buffer that it never refills, much like the real thing. Make SINK a null sink and nothing is heard, yet a "microphone" on its
 monitor hears the room. That lets `calibrate` run from start to finish:
@@ -21,7 +25,7 @@ monitor hears the room. That lets `calibrate` run from start to finish:
     fake_sonos.py 14001 Testraum /tmp/fake.log fakeroom
     # then calibrate the room "Testraum" with the microphone "fakemic"
 """
-import re, struct, subprocess, sys, threading, time, urllib.request
+import os, re, struct, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, NAME, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -29,6 +33,9 @@ PLAY_INTO = sys.argv[4] if len(sys.argv) > 4 else None
 UUID = f"RINCON_FAKE{PORT}"
 state = {"uri": "", "volume": 20, "mute": 0, "playing": False, "bytes": 0, "connections": 0, "first": b"", "kbps": 0, "kind": ""}
 lock = threading.Lock()
+
+BUFFER = int(os.environ.get("KLINKE_FAKE_BUFFER_MS", 0)) / 1000   # seconds; 0: never runs dry
+STOPS_AFTER_DRY = 12.7
 
 def log(text):
     with open(LOG, "a") as f:
@@ -56,6 +63,7 @@ def fetch_once(uri, generation):
             held = b""          # the start-up buffer, until playback begins
             started = False
             first = True
+            heard, plays_since, dry_since = 0, None, None
             while state["playing"] and state["generation"] == generation:
                 chunk = response.read(44 if first else 1920)
                 if not chunk:
@@ -65,6 +73,22 @@ def fetch_once(uri, generation):
                     if first:
                         state["first"] = chunk[:64]
                 fetched += len(chunk)
+                if BUFFER and kind == "audio/wav":
+                    # It plays once the buffer is full, and from then on uses
+                    # up as much as arrives, so whatever is skipped comes
+                    # out of the buffer for good.
+                    heard += len(chunk) / (48000 * 4)
+                    now = time.monotonic()
+                    if plays_since is None:
+                        if heard >= BUFFER:
+                            plays_since = now
+                    elif dry_since is None:
+                        if now - plays_since >= heard:
+                            dry_since = now
+                            log("RAN DRY")
+                    elif now - dry_since >= STOPS_AFTER_DRY:
+                        state["playing"] = False
+                        log("STOPPED BY ITSELF")
                 if state["kbps"]:
                     # A weak network: no faster than this on average.
                     time.sleep(max(0.0, since + fetched * 8 / 1000 / state["kbps"] - time.monotonic()))

@@ -246,7 +246,10 @@ install.sh           download the release (or build from a checkout), run setup
     (`latency.silence_wait_seconds`, 3 s) it cuts anyway, with 5 ms fades for
     PCM.
   - The trim is per connection, so a reconnect is trimmed again.
-  - Defaults are 300 ms (WAV) and 6.5 s (AAC). MP3 is not trimmed.
+  - The defaults are nothing (WAV) and 6.5 s (AAC). MP3 is not trimmed. WAV
+    had 300 ms until a Beam and a Play:1 turned out to stop at 169 ms. Any
+    value that helps a One is too much for them, so a WAV room is not trimmed
+    until it has been measured, which happens by itself.
   - Whatever plays before the speaker has connected is lost, which is why the
     test sound starts with four seconds of silence.
 - **Measured delays** (Sonos One stereo pair, microphone in the room):
@@ -259,6 +262,10 @@ install.sh           download the release (or build from a checkout), run setup
   | AAC | 7.1 s | 0.58 s (6.5 s skipped) |
   | AAC, 6.7 s skipped | | 0.39 s |
 
+  - Start-up buffers differ by model. Longest trim that kept playing / first
+    that made the speaker stop, WAV, found silently: One pair 469 / 488 ms,
+    Beam 150 / 169 ms, Play:1 150 / 169 ms. A second run days later gave the
+    same limits.
   - 24-bit WAV changed almost nothing (489 ms), so the buffer is sized by
     time, not bytes.
   - 5 ms capture blocks gained about 10–15 ms over 20 ms blocks.
@@ -375,11 +382,32 @@ install.sh           download the release (or build from a checkout), run setup
   `stable` mode (none), then `latency.trim_ms`, then the room's own value for
   the coordinator's room name, then `Format::default_trim`. The `balanced`
   mode takes `Format::balanced_margin` off the last two.
+- **Two ways:** `silently` (WAV, no microphone, the default) and `by_ear`
+  (beeps and a microphone; the only way for AAC). `calibrate` picks one from
+  `Job.mic` and the format.
+- **Silently:** the stream carries ±1 LSB noise, because a digital zero could
+  be treated as silence somewhere. After skipping too much the speaker reports
+  `STOPPED` about 12.7 s later; until then nothing in UPnP tells. `search`
+  bisects 0–600 ms down to 20 ms and tries the lowest failure again, since one
+  hiccup of the network looks the same as a limit. A trial in which this PC
+  was 20 ms or more late with the noise does not count and is repeated.
+  - It saves the limit less `SILENT_SAFETY` (200 ms). On the One pair the
+    sound suffered from 375 ms on and the speaker stopped at 488 ms. **That
+    distance was heard on the One pair only**; on other models it is assumed.
+  - The untrimmed delay is taken as limit + `BEYOND_BUFFER` (50 ms), from the
+    One's 525 ms; on a Beam or Play:1 (200 ms) nobody has checked it with a
+    microphone. It is only shown, never used to choose a trim.
+  - AAC gave no usable signal this way: a dry speaker did not stop reliably.
+- **By itself:** `measure_by_itself` in `speakers.rs` starts a silent run
+  three seconds after a WAV session was released, if the coordinator has no
+  trim of its own and still has our stream selected. Sound on any of the
+  room's outputs ends it at once. A run that was cut short is tried again
+  after the next use, a failed one not before a restart.
 - **Trials:** each trial is a new stream path and `SetAVTransportURI`, so the
   speaker connects fresh and the trim applies to a full start-up buffer.
 - **Waiting:** before beeping it waits for settle + trim + 2 s, because
   skipping live silence takes as long as the silence.
-- **Clean:** all 8 beeps were heard and their delays spread by at most
+- **Clean (by ear):** all 8 beeps were heard and their delays spread by at most
   20 ms.
 - **Detection:** the delay comes from the clearly detected beeps. Then each
   beep is looked for where it should be, and it counts if it is 6x above the
@@ -394,8 +422,8 @@ install.sh           download the release (or build from a checkout), run setup
 - **Ending:** however it ends (done, error, Ctrl+C, cancelled from the
   panel), `Cleanup` stops the speaker and withdraws the stream.
 - **Results** (Sonos One pair):
-  - WAV: clean up to 350, fails at 375, saves 275. That is below the default
-    of 300, which is on the bold side for this pair.
+  - WAV by ear: clean up to 350, fails at 375, saves 275. Silently: 469, saves
+    269.
   - AAC: untrimmed 7.08 s, clean up to 6708, fails at 6833, saves 6633
     (about 450 ms delay).
 
@@ -457,7 +485,11 @@ to run it.
 level) only read. So does the service while nothing plays to its outputs,
 apart from adding the outputs to the desktop. Anything that plays makes sound
 in a room: `stream`, playing to a room's output, the panel's "Play here",
-test sound and volume sliders, and `calibrate` (which beeps for minutes).
+test sound and volume sliders, and `calibrate --mic` (which beeps for
+minutes). `calibrate` without a microphone makes no sound but takes the
+speaker from whatever it was playing.
+`contrib/fake_sonos.py` with `KLINKE_FAKE_BUFFER_MS=478` stands in for a
+speaker whose buffer runs dry, for trying the measurement without one.
 `stream` without `--app`, `--source` or `--keep-local` also changes the
 desktop's default output for as long as it runs.
 
