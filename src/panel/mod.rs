@@ -156,7 +156,14 @@ fn guard(request: &Request, port: u16) -> Result<(), Response> {
     {
         return Err(Response::error(403, "requests from other sites are not accepted"));
     }
-    if request.header("Sec-Fetch-Site").is_some_and(|site| !matches!(site, "same-origin" | "none")) {
+    // Following a link to the panel is fine, and so is moving there from its
+    // old port. The page itself holds nothing yet; showing it inside another
+    // page is not opening it.
+    let opened = request.method == "GET"
+        && request.path == "/"
+        && request.header("Sec-Fetch-Mode") == Some("navigate")
+        && request.header("Sec-Fetch-Dest") == Some("document");
+    if !opened && request.header("Sec-Fetch-Site").is_some_and(|site| !matches!(site, "same-origin" | "none")) {
         return Err(Response::error(403, "requests from other sites are not accepted"));
     }
     if request.method != "GET" {
@@ -568,6 +575,19 @@ mod tests {
         let config: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(config["config"]["network"]["port"], 8000);
         assert_eq!(send(&panel, "GET", "/nothing", &[], "").0, 404);
+    }
+
+    #[test]
+    fn a_link_from_elsewhere_opens_the_page_and_nothing_more() {
+        let (panel, _service) = panel();
+        let from_elsewhere = |path: &str, mode: &str, dest: &str| {
+            let headers = [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", mode), ("Sec-Fetch-Dest", dest)];
+            send(&panel, "GET", path, &headers, "").0
+        };
+        assert_eq!(from_elsewhere("/", "navigate", "document"), 200);
+        assert_eq!(from_elsewhere("/", "navigate", "iframe"), 403);
+        assert_eq!(from_elsewhere("/", "no-cors", "empty"), 403);
+        assert_eq!(from_elsewhere("/api/state", "navigate", "document"), 403);
     }
 
     #[test]
