@@ -417,6 +417,7 @@ en: {
   "o.auto": "Automatic",
   "f.autostart": "Start when I log in", "h.autostart": "Runs Klinke in the background as a systemd user service.", "h.autostart.app": "Klinke then runs in the background; your desktop may ask you to allow that.", "h.autostart.na": "Not available here: this system has no systemd user services.",
   "f.desktop.notifications": "Tell me when a room cannot start", "h.desktop.notifications": "A desktop notification, for example when a firewall keeps the speaker out.",
+  "f.desktop.tray": "Icon in the tray", "h.desktop.tray": "Switch rooms from there; the mouse wheel changes the volume. GNOME only shows it with the AppIndicator extension, which Ubuntu brings along.",
   "f.panel.port": "Port of this control panel", "h.panel.port": "Reachable from this PC only. Klinke restarts when you change it.",
   "f.stream.room": "Room", "o.none": "None; ask with --room",
   "f.stream.source": "What to capture", "o.virtual": "Everything, redirected away from this PC’s speakers", "o.default": "Everything, and keep it playing on this PC", "o.output": "Output: {name}", "o.input": "Input: {name}",
@@ -558,6 +559,7 @@ de: {
   "o.auto": "Automatisch",
   "f.autostart": "Beim Anmelden starten", "h.autostart": "Lässt Klinke als systemd-Benutzerdienst im Hintergrund laufen.", "h.autostart.app": "Klinke läuft dann im Hintergrund; vielleicht fragt der Desktop vorher um Erlaubnis.", "h.autostart.na": "Hier nicht möglich: Dieses System hat keine systemd-Benutzerdienste.",
   "f.desktop.notifications": "Melden, wenn ein Raum nicht startet", "h.desktop.notifications": "Eine Desktop-Benachrichtigung, zum Beispiel wenn eine Firewall den Lautsprecher aussperrt.",
+  "f.desktop.tray": "Symbol im Infobereich", "h.desktop.tray": "Dort wechselst du den Raum, das Mausrad ändert die Lautstärke. GNOME zeigt es nur mit der Erweiterung AppIndicator, die Ubuntu schon mitbringt.",
   "f.panel.port": "Port dieser Bedienoberfläche", "h.panel.port": "Nur von diesem PC aus erreichbar. Klinke startet neu, wenn du ihn änderst.",
   "f.stream.room": "Raum", "o.none": "Keiner; mit --room angeben",
   "f.stream.source": "Was aufgenommen wird", "o.virtual": "Alles, umgeleitet weg von den Lautsprechern des PCs", "o.default": "Alles, und es läuft am PC weiter", "o.output": "Ausgabe: {name}", "o.input": "Eingang: {name}",
@@ -1016,6 +1018,7 @@ function schema() {
     { id: "program", fields: [
       { path: "autostart", kind: "autostart" },
       { path: "desktop.notifications", kind: "switch", hint: true },
+      { path: "desktop.tray", kind: "switch", hint: true },
       { path: "panel.port", kind: "number", min: 1, max: 65535, hint: true },
     ]},
     { id: "stream", fields: [

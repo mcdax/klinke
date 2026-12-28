@@ -182,6 +182,20 @@ It speaks English and German.
 - **Help:** checks everything Klinke depends on, shows its latest
   messages, and restarts or quits it.
 
+### The tray icon
+
+While Klinke runs it has an icon in the desktop's tray, whether the control
+panel is open or not. Its waves are orange while a room is playing.
+
+- **Click:** opens the control panel.
+- **Right click:** the rooms to switch to, the way back to this PC, and quit.
+- **Mouse wheel:** the volume of the room that is playing.
+
+KDE shows it by itself. GNOME needs the
+[AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/),
+which Ubuntu brings along; there a click opens the menu. Without it only the
+icon is missing. `desktop.tray` turns it off.
+
 ## Settings
 
 The settings live in `~/.config/klinke/config.toml`. The file explains
@@ -217,6 +231,7 @@ klinke config edit                            # the file, in your editor
 | `stream.room`, `stream.source` | none, `virtual` | defaults for `klinke stream` |
 | `panel.enabled`, `panel.port` | true, 8008 | the control panel |
 | `desktop.notifications` | true | a notification when a room cannot start |
+| `desktop.tray` | true | an icon in the tray; see [The tray icon](#the-tray-icon) |
 | `calibrate.auto` | true | measure a room by itself after its first use, without a sound (WAV) |
 | `calibrate.mic` | default input | the microphone, for measuring with one |
 | `music_assistant.address` | none | the server, such as `http://192.168.1.10:8095`; see [Music Assistant players](#music-assistant-players) |

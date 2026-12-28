@@ -1,6 +1,7 @@
 //! Klinke: play what the PC plays, or one application, on Sonos
 //! speakers.
 
+mod actions;
 mod audio;
 mod calibrate;
 mod config;
@@ -18,6 +19,7 @@ mod service;
 mod setup;
 mod sonos;
 mod speakers;
+mod tray;
 mod volume;
 
 use std::io::{IsTerminal, Read};
@@ -593,18 +595,16 @@ fn speakers(args: SpeakersArgs) -> Result<()> {
         println!("Press Ctrl+C to stop.");
     }
 
+    let tray = tray::TrayIcon::start(service.shared()).map_err(|e| warn!("No tray icon: {e:#}")).ok();
     let exit = service.run(&stop);
+    drop(tray);
     drop(panel);
     instance::withdraw();
     if exit == Exit::Restart {
         // The same program with the same options, in the same process, so
         // that whoever started it (systemd, a terminal) notices nothing.
         drop(instance);
-        // By the path it was started with, if that is a full path: after an
-        // update that link (~/.nix-profile/bin, /usr/bin) is the new version,
-        // while the file this process runs from is the old one.
-        let started_as = std::env::args_os().next().map(std::path::PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
-        let program = match started_as {
+        let program = match service::started_as() {
             Some(program) => program,
             None => std::env::current_exe().context("could not find Klinke's own path")?,
         };

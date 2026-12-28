@@ -190,11 +190,13 @@ impl Default for Panel {
 pub struct Desktop {
     /// Show a desktop notification when a room cannot be started.
     pub notifications: bool,
+    /// Show an icon in the desktop's tray.
+    pub tray: bool,
 }
 
 impl Default for Desktop {
     fn default() -> Self {
-        Desktop { notifications: true }
+        Desktop { notifications: true, tray: true }
     }
 }
 
@@ -922,6 +924,9 @@ impl Config {
         line("[desktop]");
         line("# Show a desktop notification when a room cannot be started.");
         line(&format!("notifications = {}", self.desktop.notifications));
+        line("# Show an icon in the tray, to switch rooms from. GNOME needs an extension for");
+        line("# that (AppIndicator), which Ubuntu brings along.");
+        line(&format!("tray = {}", self.desktop.tray));
         line("");
         line("[calibrate]");
         line("# Measure how much a room can skip, without a sound, after its first use.");

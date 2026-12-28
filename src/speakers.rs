@@ -266,12 +266,15 @@ pub struct Snapshot {
     pub music_assistant: Option<MusicAssistantStatus>,
 }
 
-/// What the service shares with the control panel.
+/// What the service shares with the control panel and the tray icon.
 pub struct Shared {
     config: Mutex<Config>,
     config_error: Mutex<Option<String>>,
     snapshot: Mutex<Snapshot>,
     calibration: Mutex<Option<calibrate::Status>>,
+    /// The default output the user had chosen before one of Klinke's was
+    /// picked, in the panel or from the tray.
+    own_output: Mutex<Option<routing::ChosenDefault>>,
     sender: Mutex<Sender<Msg>>,
 }
 
@@ -295,6 +298,14 @@ impl Shared {
 
     pub fn calibration(&self) -> Option<calibrate::Status> {
         lock(&self.calibration).clone()
+    }
+
+    pub fn note_own_output(&self, chosen: routing::ChosenDefault) {
+        *lock(&self.own_output) = Some(chosen);
+    }
+
+    pub fn take_own_output(&self) -> Option<routing::ChosenDefault> {
+        lock(&self.own_output).take()
     }
 
     pub fn command(&self, command: Command) {
@@ -339,6 +350,7 @@ impl Service {
             config_error: Mutex::new(config_error),
             snapshot: Mutex::new(Snapshot::default()),
             calibration: Mutex::new(None),
+            own_output: Mutex::new(None),
             sender: Mutex::new(sender),
         });
         Service { shared, receiver, only_rooms }

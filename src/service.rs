@@ -158,6 +158,25 @@ pub fn program() -> Result<PathBuf> {
     Ok(pick_program(&exe, &real, &candidates, |p| p.canonicalize().ok()))
 }
 
+/// The path this process was started by, if that is a full path: after an
+/// update that link (~/.nix-profile/bin, /usr/bin) is the new version, while
+/// the file this process runs from is the old one.
+pub fn started_as() -> Option<PathBuf> {
+    std::env::args_os().next().map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file())
+}
+
+/// Whether this process is the systemd service, not one started by hand.
+pub fn is_the_unit() -> bool {
+    let in_unit = |groups: &str| groups.lines().any(|line| line.ends_with(&format!("/{UNIT}")));
+    std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|groups| in_unit(&groups))
+}
+
+/// The environment of the user's session, as far as the desktop has told
+/// systemd: one `NAME=value` a line.
+pub fn manager_environment() -> Result<String> {
+    systemctl(&["show-environment"])
+}
+
 fn pick_program(exe: &Path, real: &Path, candidates: &[PathBuf], resolve: impl Fn(&Path) -> Option<PathBuf>) -> PathBuf {
     candidates
         .iter()

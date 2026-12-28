@@ -24,9 +24,9 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
 use self::http::{Request, Response};
+use crate::actions;
 use crate::audio::routing;
 use crate::config::Config;
-use crate::ma::api::Api;
 use crate::speakers::{Command, Shared};
 use crate::sonos::control;
 use crate::{doctor, instance, logbuf, net, service};
@@ -52,8 +52,6 @@ struct State {
     stop: Arc<AtomicBool>,
     /// Volume and mute per room, as last read from the speakers.
     volumes: Mutex<HashMap<String, (u8, bool)>>,
-    /// The default output the user had chosen before a room was picked here.
-    before_room: Mutex<Option<routing::ChosenDefault>>,
     last_viewed: Mutex<Option<Instant>>,
 }
 
@@ -76,7 +74,6 @@ impl Panel {
             port: address.port(),
             stop: Arc::clone(&stop),
             volumes: Mutex::new(HashMap::new()),
-            before_room: Mutex::new(None),
             last_viewed: Mutex::new(None),
         });
         let accept = {
@@ -341,17 +338,9 @@ struct VolumeChange {
 
 fn set_volume(request: &Request, state: &State) -> Result<Value> {
     let change: VolumeChange = body(request)?;
-    let snapshot = state.shared.snapshot();
-    let room = snapshot.rooms.iter().find(|r| r.name == change.room).context("that room is not known")?;
-    let player = room.player().context("that room has no address")?;
-    if let Some(volume) = change.volume {
-        control::set_room_volume(&player, volume)?;
-    }
-    if let Some(muted) = change.muted {
-        control::set_room_mute(&player, muted)?;
-    }
+    actions::set_room_level(&state.shared, &change.room, change.volume, change.muted)?;
     let mut volumes = lock(&state.volumes);
-    let entry = volumes.entry(room.name.clone()).or_insert((0, false));
+    let entry = volumes.entry(change.room).or_insert((0, false));
     if let Some(volume) = change.volume {
         entry.0 = volume.min(100);
     }
@@ -398,19 +387,8 @@ struct PlayerVolumeChange {
 
 fn set_player_volume(request: &Request, state: &State) -> Result<Value> {
     let change: PlayerVolumeChange = body(request)?;
-    let music = state.shared.snapshot().music_assistant.context("Music Assistant is not set up")?;
-    let player = music.players.iter().find(|p| p.id == change.id).context("that player is not known")?;
-    let settings = state.shared.config().music_assistant;
-    let (address, _) = settings.server().context("Music Assistant is not set up")?;
-    let api = Api::new(address, settings.token);
-    let volume = change.volume.map(|v| v.min(100));
-    if let Some(volume) = volume {
-        api.set_volume(&player.id, player.group, volume)?;
-    }
-    if let Some(muted) = change.muted {
-        api.set_mute(&player.id, player.group, muted)?;
-    }
-    command(state, Command::PlayerLevel { id: change.id, volume, muted: change.muted })
+    actions::set_player_level(&state.shared, &change.id, change.volume, change.muted)?;
+    Ok(json!({ "ok": true }))
 }
 
 #[derive(Deserialize)]
@@ -423,27 +401,7 @@ struct OutputChoice {
 /// Makes a room the PC's sound output, or goes back to the PC's own.
 fn set_output(request: &Request, state: &State) -> Result<Value> {
     let choice: OutputChoice = body(request)?;
-    let snapshot = state.shared.snapshot();
-    match choice.sink {
-        Some(sink) => {
-            let players = snapshot.music_assistant.iter().flat_map(|m| &m.players).filter_map(|p| p.sink.as_ref());
-            if !snapshot.rooms.iter().filter_map(|r| r.sink.as_ref()).chain(players).any(|s| *s == sink) {
-                bail!("that is not one of Klinke's outputs");
-            }
-            // Coming from the PC's own output: note what the user had chosen
-            // there, to go back to exactly that.
-            let from_own = routing::default_sink().is_ok_and(|current| !routing::is_ours(&current));
-            if from_own {
-                *lock(&state.before_room) = Some(routing::chosen_default_sink());
-            }
-            routing::set_default_sink(&sink)?;
-        }
-        None => {
-            let chosen = lock(&state.before_room).take().unwrap_or(routing::ChosenDefault::Unknown);
-            let own = snapshot.local_output.map(|o| o.name);
-            routing::restore_default_sink(&chosen, own.as_deref())?;
-        }
-    }
+    actions::choose_output(&state.shared, choice.sink.as_deref())?;
     Ok(json!({ "ok": true }))
 }
 

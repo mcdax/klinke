@@ -43,6 +43,8 @@ src/
     http.rs          one-request-per-connection HTTP for the panel
     client.rs        talking to the running service's panel (status, setup)
     ui.html          the whole page: markup, style, script, both languages
+  tray.rs            the tray icon: menu, mouse wheel, the icon's pixels
+  actions.rs         switching the output and setting volumes, for panel and tray
   setup.rs           `setup`: the guided first run
   doctor.rs          `doctor`: checks with fixes; also used by setup and panel
   service.rs         systemd user unit, menu entry, start/stop
@@ -390,6 +392,26 @@ install.sh           download the release (or build from a checkout), run setup
   time, plus the usual system ones; not the installing shell's whole PATH,
   which is full of things that belong to that session.
 
+- **The tray icon (`tray.rs`)** is registered by the service itself over
+  D-Bus (`ksni`, pure Rust), so it needs neither the window nor GTK.
+  - Callbacks run inside the desktop's call: they only send an event to the
+    tray's thread, which does the work. `Handle::update` inside a callback
+    panics.
+  - The service may start before the desktop does. `assume_sni_available`
+    waits for a tray to appear; only without a session bus is it tried again
+    every minute.
+  - The service does not have the session's display, language or `PATH`. As
+    the systemd unit it asks `systemctl --user show-environment`, and opens
+    the window in a unit of its own (`systemd-run`): anything it started
+    itself would end with the service.
+  - Desktops send different things for the wheel (`Wheel`): Qt ones 120 a
+    notch, positive upwards; the others 1 a notch, positive downwards.
+  - In menus `_` marks a letter, so names have it doubled; tooltips may
+    contain markup, so names are escaped there.
+  - To try it without a desktop, anything that owns
+    `org.kde.StatusNotifierWatcher` on the bus will do; `busctl --user call`
+    then clicks and scrolls.
+
 ## The window and the Flatpak
 
 - **`window/` is a program of its own**, `klinke-window`: a GTK window around
@@ -412,6 +434,8 @@ install.sh           download the release (or build from a checkout), run setup
   starting at login through the Background portal (`klinke-window
   --autostart on|off`); the portal cannot be asked for the current state, so
   a file `autostart` next to the settings notes what was agreed.
+- **The tray icon** needs `--talk-name=org.kde.StatusNotifierWatcher`, and no
+  name of its own on the bus (`disable_dbus_name`).
 - **`--device=all` is needed.** Without it PipeWire refuses to change the
   default output, to move streams and to set volumes.
 
