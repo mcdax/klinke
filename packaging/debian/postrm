@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+case "$1" in
+    remove | purge)
+        if [ -e /etc/apparmor.d/klinke-window ]; then
+            if command -v aa-enabled >/dev/null 2>&1 && aa-enabled --quiet 2>/dev/null; then
+                apparmor_parser -R /etc/apparmor.d/klinke-window >/dev/null 2>&1 || true
+            fi
+            rm -f /etc/apparmor.d/klinke-window
+        fi
+        ;;
+esac

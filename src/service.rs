@@ -16,7 +16,9 @@ const WINDOW: &str = "klinke-window";
 /// Where a distribution package (.deb, .rpm) puts its files.
 const PACKAGED_PROGRAM: &str = "/usr/bin/klinke";
 const PACKAGED_UNIT: &str = "/usr/lib/systemd/user/klinke.service";
-const PACKAGED_MENU_ENTRY: &str = "/usr/share/applications/klinke.desktop";
+/// Named after the window's application id: Wayland desktops find a window's
+/// name and icon by it, and software centres the description.
+const PACKAGED_MENU_ENTRY: &str = "/usr/share/applications/io.github.mcdax.klinke.desktop";
 
 const ICON: &str = include_str!("../assets/klinke.svg");
 
@@ -256,6 +258,11 @@ fn write(path: &Path, text: &str) -> Result<()> {
 pub fn install_menu_entry() -> Result<PathBuf> {
     let program = program()?;
     if packaged(&program, PACKAGED_MENU_ENTRY) {
+        // One of our own from an earlier install would be a second Klinke in
+        // the menu.
+        for path in [desktop_path(), icon_path()] {
+            let _ = std::fs::remove_file(path);
+        }
         return Ok(PathBuf::from(PACKAGED_MENU_ENTRY));
     }
     write(&icon_path(), ICON)?;
@@ -383,8 +390,9 @@ mod tests {
     #[test]
     fn the_packaged_files_match_what_install_writes() {
         // The .deb and .rpm ship these; keep them in step with the program.
-        let entry = include_str!("../packaging/klinke.desktop");
-        assert_eq!(entry, desktop_text(Path::new(PACKAGED_PROGRAM)));
+        let entry = include_str!("../packaging/io.github.mcdax.klinke.desktop");
+        let written = desktop_text(Path::new(PACKAGED_PROGRAM));
+        assert_eq!(entry, written.replace("\nIcon=klinke\n", "\nIcon=io.github.mcdax.klinke\n"));
         let unit = include_str!("../packaging/klinke.service");
         let written = unit_text_with(Path::new(PACKAGED_PROGRAM), "x");
         let essential = |text: &str| -> Vec<String> {

@@ -36,8 +36,8 @@
             # hidden: Wayland desktops look up a window's name and icon by it.
             postInstall = ''
               install -Dm644 ${./assets/klinke.svg} $out/share/icons/hicolor/scalable/apps/${appId}.svg
-              install -Dm644 ${./packaging/klinke.desktop} $out/share/applications/${appId}.desktop
-              sed -i -e 's|^Exec=.*|Exec=klinke open|' -e 's|^Icon=.*|Icon=${appId}|' $out/share/applications/${appId}.desktop
+              install -Dm644 ${./packaging/io.github.mcdax.klinke.desktop} $out/share/applications/${appId}.desktop
+              sed -i -e 's|^Exec=.*|Exec=klinke open|' $out/share/applications/${appId}.desktop
               echo NoDisplay=true >> $out/share/applications/${appId}.desktop
             '';
             meta = meta // { mainProgram = "klinke-window"; };

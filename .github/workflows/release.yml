@@ -14,8 +14,10 @@ jobs:
     strategy:
       matrix:
         include:
+          # The window needs libraries at least as new as here, so this stays
+          # the oldest Ubuntu that has them.
           - arch: x86_64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -33,6 +35,8 @@ jobs:
           rustup default stable
           rustup target add "$TARGET"
       - run: cargo test --locked
+      - name: What the window is built with
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev
       - name: Build and package
         run: packaging/build-release.sh "$TARGET" dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

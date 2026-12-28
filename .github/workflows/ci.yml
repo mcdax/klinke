@@ -17,5 +17,9 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       # Unit tests and local socket tests; they need no speakers and no sound server.
       - run: cargo test --locked
+      - name: The window compiles
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev
+          cd window && cargo check --locked
       - name: The installer parses
         run: sh -n install.sh

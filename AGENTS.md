@@ -77,9 +77,11 @@ contrib/
   fake_sonos.py      a stand-in speaker that makes no sound (see "Testing")
 packaging/
   build-release.sh   static binary, tarball, .deb and .rpm for one architecture
+  debian/            postinst and postrm of the .deb (AppArmor)
   try-in-containers.sh  tries those in fresh containers of several distributions
   klinke.service  the systemd user unit the packages install
-  klinke.desktop  the menu entry the packages install
+  io.github.mcdax.klinke.desktop  the menu entry the packages install
+  io.github.mcdax.klinke.metainfo.xml  the description for software centres
 .github/workflows/   ci.yml (tests), release.yml (a v* tag builds the release)
 install.sh           download the release (or build from a checkout), run setup
 ```
@@ -418,8 +420,10 @@ install.sh           download the release (or build from a checkout), run setup
   NixOS, Nix programs do not find the graphics drivers; WebKit then draws in
   software, which is enough for this page (tested with an Intel GPU under
   Wayland). No need to bring drivers along.
-- **The hidden menu entry** `io.github.mcdax.klinke.desktop` is there for
-  Wayland, where a window's icon is looked up by the application's id.
+- **Menu entries.** On Wayland a window's icon is looked up by the
+  application's id, `io.github.mcdax.klinke.desktop`. In the packages that is
+  the menu entry itself. The Nix package has a hidden one, as `klinke install`
+  writes the visible one (`klinke.desktop`) there.
 
 ## Releases and packages
 
@@ -436,6 +440,16 @@ install.sh           download the release (or build from a checkout), run setup
   `~/.local/bin`. Inside a checkout it builds with cargo, or with Nix where
   there is no C linker. `KLINKE_DOWNLOAD_BASE` points it at another place
   to download from, which is how it is tested (see "Testing").
+- **The window is in the packages only**, linked against the distribution's
+  GTK and WebKit, so it is built on the oldest Ubuntu that has them (24.04).
+  Its libraries are recommended, not required: older distributions can still
+  install the package and get the browser. For the `.rpm` that takes
+  `auto-req = "disabled"`.
+- **AppArmor in the `.deb`.** Ubuntu 24.04 stops WebKit's sandbox for a
+  program without a profile of its own, and the browser would open instead.
+  `packaging/debian/postinst` writes one where AppArmor is new enough to read
+  it, `postrm` takes it away. Containers do not show this; it takes a virtual
+  machine with a stock Ubuntu (26.04 no longer needs it).
 - **Packages** install `/usr/bin/klinke`, the user unit in
   `/usr/lib/systemd/user` and the menu entry. `klinke install` then enables
   the packaged unit instead of writing its own (`service::packaged`); a test

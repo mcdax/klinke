@@ -43,6 +43,7 @@ for test in "$@"; do
             apt-get update -qq >/dev/null &&
             apt-get install -y -qq /dist/klinke_*_amd64.deb >/dev/null 2>&1 || { echo "INSTALL FAILED"; apt-get install -y /dist/klinke_*_amd64.deb | tail -15; exit 1; }
             klinke --version
+            echo "-- libraries the window misses: $(ldd /usr/bin/klinke-window | grep -c "not found")"
             echo "-- depends:"; dpkg -s klinke | grep -E "^(Depends|Recommends|Maintainer|Section|Installed-Size):"
             echo "-- files:"; dpkg -L klinke | grep -v "/$" | grep -vE "^/usr(/share(/doc)?)?$"
             echo "-- brought along: $(command -v ffmpeg) $(command -v pactl)"
@@ -55,6 +56,7 @@ for test in "$@"; do
             apt-get update -qq >/dev/null &&
             apt-get install -y -qq /dist/klinke_*_amd64.deb >/dev/null 2>&1 || { echo "INSTALL FAILED"; apt-get install -y /dist/klinke_*_amd64.deb | tail -15; exit 1; }
             klinke --version
+            echo "-- libraries the window misses: $(ldd /usr/bin/klinke-window | grep -c "not found")"
             echo "-- brought along: $(command -v ffmpeg) $(command -v pactl) $(pactl --version | head -1)"
             echo "-- doctor:"; klinke doctor | sed -n "3,6p"'
         ;;
@@ -62,6 +64,7 @@ for test in "$@"; do
         run fedora:latest '
             dnf install -y -q /dist/klinke-*.x86_64.rpm >/dev/null 2>&1 || { echo "INSTALL FAILED"; dnf install -y /dist/klinke-*.x86_64.rpm | tail -15; exit 1; }
             klinke --version
+            echo "-- libraries the window misses: $(ldd /usr/bin/klinke-window | grep -c "not found")"
             echo "-- requires:"; rpm -qR klinke | grep -v rpmlib
             echo "-- files:"; rpm -ql klinke
             echo "-- ffmpeg from: $(rpm -qf /usr/bin/ffmpeg), pactl from: $(rpm -qf /usr/bin/pactl)"
@@ -69,8 +72,9 @@ for test in "$@"; do
         ;;
     rpm-opensuse)
         run opensuse/tumbleweed:latest '
-            zypper --non-interactive --quiet install --allow-unsigned-rpm /dist/klinke-*.x86_64.rpm >/dev/null 2>&1 || { echo "INSTALL FAILED"; zypper --non-interactive install --allow-unsigned-rpm /dist/klinke-*.x86_64.rpm | tail -15; exit 1; }
+            zypper --non-interactive --quiet install --recommends --allow-unsigned-rpm /dist/klinke-*.x86_64.rpm >/dev/null 2>&1 || { echo "INSTALL FAILED"; zypper --non-interactive install --recommends --allow-unsigned-rpm /dist/klinke-*.x86_64.rpm | tail -15; exit 1; }
             klinke --version
+            echo "-- libraries the window misses: $(ldd /usr/bin/klinke-window | grep -c "not found")"
             echo "-- ffmpeg from: $(rpm -qf /usr/bin/ffmpeg), pactl from: $(rpm -qf /usr/bin/pactl)"
             echo "-- doctor:"; klinke doctor | sed -n "3,6p"'
         ;;

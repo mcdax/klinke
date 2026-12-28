@@ -35,6 +35,7 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 ureq = { version = "3.5.1", default-features = false }
 
 # Packages are built from the static binary by the release workflow:
+#   (packaging/build-release.sh, which builds the window as well)
 #   cargo deb --no-build --target x86_64-unknown-linux-musl
 #   cargo generate-rpm --target x86_64-unknown-linux-musl
 [package.metadata.deb]
@@ -45,27 +46,38 @@ section = "sound"
 priority = "optional"
 # The binary is static; what it needs are the programs it calls.
 depends = "ffmpeg, pulseaudio-utils"
-recommends = "pipewire-bin"
+# The last two are for the window. Only recommended: apt brings them along
+# where the distribution has them, and where it does not (Debian 12) or they
+# are not wanted, the control panel opens in the browser.
+recommends = "pipewire-bin, libwebkitgtk-6.0-4, libadwaita-1-0 (>= 1.5)"
 suggests = "libnotify-bin"
+# Lets the window open its sandbox on Ubuntu (see postinst there).
+maintainer-scripts = "packaging/debian/"
 extended-description = """\
 Every Sonos room becomes a sound output of the PC: pick one in the sound \
 settings like any other speaker, and the volume keys control it. Klinke \
-runs in the background and comes with a control panel in the browser. \
+runs in the background and comes with a control panel. \
 Run `klinke setup` after installing."""
 assets = [
     ["target/release/klinke", "usr/bin/", "755"],
+    ["window/target/release/klinke-window", "usr/bin/", "755"],
     ["packaging/klinke.service", "usr/lib/systemd/user/", "644"],
-    ["packaging/klinke.desktop", "usr/share/applications/", "644"],
-    ["assets/klinke.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["packaging/io.github.mcdax.klinke.desktop", "usr/share/applications/", "644"],
+    ["packaging/io.github.mcdax.klinke.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["assets/klinke.svg", "usr/share/icons/hicolor/scalable/apps/io.github.mcdax.klinke.svg", "644"],
     ["README.md", "usr/share/doc/klinke/", "644"],
 ]
 
 [package.metadata.generate-rpm]
+# Or the window's libraries would become requirements.
+auto-req = "disabled"
 assets = [
     { source = "target/release/klinke", dest = "/usr/bin/klinke", mode = "755" },
+    { source = "window/target/release/klinke-window", dest = "/usr/bin/klinke-window", mode = "755" },
     { source = "packaging/klinke.service", dest = "/usr/lib/systemd/user/klinke.service", mode = "644" },
-    { source = "packaging/klinke.desktop", dest = "/usr/share/applications/klinke.desktop", mode = "644" },
-    { source = "assets/klinke.svg", dest = "/usr/share/icons/hicolor/scalable/apps/klinke.svg", mode = "644" },
+    { source = "packaging/io.github.mcdax.klinke.desktop", dest = "/usr/share/applications/io.github.mcdax.klinke.desktop", mode = "644" },
+    { source = "packaging/io.github.mcdax.klinke.metainfo.xml", dest = "/usr/share/metainfo/io.github.mcdax.klinke.metainfo.xml", mode = "644" },
+    { source = "assets/klinke.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.mcdax.klinke.svg", mode = "644" },
     { source = "README.md", dest = "/usr/share/doc/klinke/README.md", mode = "644", doc = true },
     { source = "LICENSE", dest = "/usr/share/licenses/klinke/LICENSE", mode = "644" },
 ]
@@ -75,3 +87,9 @@ assets = [
 [package.metadata.generate-rpm.requires]
 "/usr/bin/ffmpeg" = "*"
 "/usr/bin/pactl" = "*"
+
+# For the window, by library, as the packages are named differently. Only
+# recommended, as in the .deb.
+[package.metadata.generate-rpm.recommends]
+"libwebkitgtk-6.0.so.4()(64bit)" = "*"
+"libadwaita-1.so.0()(64bit)" = "*"

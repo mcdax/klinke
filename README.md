@@ -72,8 +72,10 @@ room as an output and opens the control panel.
 | Nix | `nix profile add github:mcdax/klinke` (on NixOS take `#full`, which brings ffmpeg and pactl; `#without-window` is a much smaller download and shows the control panel in the browser). Ubuntu may not let the window start its sandbox; the browser opens instead |
 | From source | `git clone https://github.com/mcdax/klinke && cd klinke && ./install.sh` |
 
-The packages bring ffmpeg and pactl along. The downloaded program is one
-static file that runs on any distribution; it uses the ffmpeg and pactl that
+The packages bring ffmpeg and pactl along, and show the control panel in a
+window of its own. Where the distribution has no libraries for that (Debian 12,
+Ubuntu 22.04), or without them (`apt install --no-install-recommends`), it opens
+in the browser. The downloaded program is one static file that runs on any distribution; it uses the ffmpeg and pactl that
 are installed, and `klinke doctor` gives the command to install them if
 they are not.
 

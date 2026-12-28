@@ -1,0 +1,24 @@
+#!/bin/sh
+# Ubuntu does not let programs without an AppArmor profile open the sandbox
+# WebKit shows its pages in, so klinke-window gets one that allows just that,
+# as Ubuntu does it for its own programs. Not a file of the package, because
+# the AppArmor of older systems can not read it and would complain at boot.
+set -e
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+    cat > /etc/apparmor.d/klinke-window <<'PROFILE'
+# Written by the klinke package, which replaces and removes it. Changes of
+# your own belong in local/klinke-window.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile klinke-window /usr/bin/klinke-window flags=(unconfined) {
+  userns,
+
+  include if exists <local/klinke-window>
+}
+PROFILE
+    if command -v aa-enabled >/dev/null 2>&1 && aa-enabled --quiet 2>/dev/null; then
+        # Without it the control panel opens in the browser; no reason to fail.
+        apparmor_parser -r -T -W /etc/apparmor.d/klinke-window || true
+    fi
+fi
