@@ -43,6 +43,7 @@ src/
     http.rs          one-request-per-connection HTTP for the panel
     client.rs        talking to the running service's panel (status, setup)
     ui.html          the whole page: markup, style, script, both languages
+  live.rs            the numbers of the running streams, for the expert view
   tray.rs            the tray icon: menu, mouse wheel, the icon's pixels
   actions.rs         switching the output and setting volumes, for panel and tray
   setup.rs           `setup`: the guided first run
@@ -234,6 +235,20 @@ install.sh           download the release (or build from a checkout), run setup
     (the CSP allows nothing else), so it works offline.
   - Room names come from the network: the page builds DOM nodes with text,
     never markup.
+  - **The page is built again every 1.5 s and compared** (`update`, `match`):
+    only what differs is changed in place, so focus, open folds and a slider
+    being dragged survive. What can move or come and go needs a `data-key`.
+    Values just set win over the service's for a moment (`hold`), and writes of
+    one value go out one after another (`send`).
+  - **`GET /api/live`** (`live.rs`) has the running streams' numbers, apart from
+    the snapshot because they change all the time; the page asks once a second,
+    only while the expert values are open. Estimates are marked ≈. The stream's
+    path is what keeps strangers out, so it is in neither.
+  - **Players of the same name** get a `label` that tells them apart
+    (`ma::players::label`). `missing` ones go to the end of the list.
+  - **A volume slider's reach differs:** a Sonos room's in the panel moves that
+    room only, the output's in the desktop the whole group, and a Music
+    Assistant group's always the group.
   - The service words notices and checks in English and gives each a code;
     `ui.html` has the German wording per code.
   - Room volumes in the panel are per room (`RenderingControl` on the room's
@@ -609,7 +624,7 @@ to run it.
 `klinke scan`, `klinke doctor` and `klinke volume -r ROOM` (without a
 level) only read. So does the service while nothing plays to its outputs,
 apart from adding the outputs to the desktop. Anything that plays makes sound
-in a room: `stream`, playing to a room's output, the panel's "Play here",
+in a room: `stream`, playing to a room's output, the panel's "Send it here",
 test sound and volume sliders, and `calibrate --mic` (which beeps for
 minutes). `calibrate` without a microphone makes no sound but takes the
 speaker from whatever it was playing.

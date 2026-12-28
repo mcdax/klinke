@@ -8,6 +8,7 @@ mod config;
 mod doctor;
 mod format;
 mod instance;
+mod live;
 mod logbuf;
 mod ma;
 mod measure;
@@ -1153,15 +1154,16 @@ fn describe_status(snapshot: &Snapshot, panel: &str) -> String {
     if let Some(music) = &snapshot.music_assistant {
         let players: Vec<_> = music.players.iter().filter(|p| p.enabled).collect();
         if !players.is_empty() {
-            let width = players.iter().map(|p| p.name.chars().count()).max().unwrap_or(0).max(6);
+            let width = players.iter().map(|p| p.label.chars().count()).max().unwrap_or(0).max(6);
             let _ = writeln!(out, "\n{:<width$}  {:<11}  {:<9}  OUTPUT", "PLAYER", "STATE", "DELAY");
             for player in players {
-                let (state, delay) = (describe_state(player.state), format!("~{:.1} s", player.delay_ms as f64 / 1000.0));
+                let state = if player.missing { "not reachable" } else { describe_state(player.state) };
+                let delay = format!("~{:.1} s", player.delay_ms as f64 / 1000.0);
                 let mut output = player.output.clone().unwrap_or_default();
                 if player.is_default {
                     output.push_str("  (default output)");
                 }
-                let _ = writeln!(out, "{:<width$}  {state:<11}  {delay:<9}  {output}", player.name);
+                let _ = writeln!(out, "{:<width$}  {state:<11}  {delay:<9}  {output}", player.label);
                 if let Some(error) = &player.error {
                     let _ = writeln!(out, "{:<width$}  └ {error}", "");
                 }
@@ -1254,6 +1256,11 @@ mod tests {
         let player = |name: &str, state: RoomState| PlayerStatus {
             id: name.into(),
             name: name.into(),
+            label: name.into(),
+            via: None,
+            model: None,
+            maker: None,
+            room: None,
             enabled: state != RoomState::Disabled,
             state,
             sink: None,

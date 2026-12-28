@@ -41,6 +41,12 @@ impl std::fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
+/// Why a player that is off, or away, cannot play.
+pub fn away() -> anyhow::Error {
+    let text = "Music Assistant cannot reach this player right now; is it switched on and connected?";
+    Problem::new("player-away", text).into()
+}
+
 /// Something in Music Assistant that plays sound: a player or a group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Player {
@@ -53,6 +59,36 @@ pub struct Player {
     /// `None` if it cannot be read.
     pub volume: Option<u8>,
     pub muted: bool,
+    /// How Music Assistant reaches it, e.g. "AirPlay", and what it is. This
+    /// tells two players of the same name apart.
+    pub via: Option<String>,
+    pub model: Option<String>,
+    pub maker: Option<String>,
+}
+
+/// How Music Assistant reaches a player. One that came about from what
+/// several protocols have in common is known by the one it prefers.
+fn via(item: &Value) -> Option<String> {
+    let provider = item["provider"].as_str().unwrap_or_default().split("--").next().unwrap_or_default();
+    let known = match provider {
+        "hass_players" => "Home Assistant",
+        "sonos" | "sonos_s1" => "Sonos",
+        "chromecast" => "Google Cast",
+        "airplay" => "AirPlay",
+        "dlna" => "DLNA",
+        "sendspin" => "Sendspin",
+        "squeezelite" => "Squeezelite",
+        "snapcast" => "Snapcast",
+        "bluesound" => "Bluesound",
+        "" | "universal_player" => {
+            let ways = item["output_protocols"].as_array()?;
+            let rank = |way: &&Value| (way["available"] == false, way["priority"].as_i64().unwrap_or(100));
+            let name = ways.iter().min_by_key(rank)?["name"].as_str()?.trim();
+            return (!name.is_empty()).then(|| name.to_string());
+        }
+        other => return Some(other.replace('_', " ")),
+    };
+    Some(known.to_string())
 }
 
 impl Player {
@@ -67,6 +103,11 @@ impl Player {
         let id = text("player_id")?.to_string();
         let members = item["group_members"].as_array().is_some_and(|m| m.iter().any(|m| m.as_str() != Some(&id)));
         let group = kind == "group" || members;
+        // What it does not know, Music Assistant calls "Unknown model".
+        let about = |key: &str| {
+            let text = item["device_info"][key].as_str().map(str::trim).filter(|s| !s.is_empty())?;
+            (!text.to_ascii_lowercase().starts_with("unknown")).then(|| text.to_string())
+        };
         let level = |key: &str| item[key].as_f64().map(|v| v.round().clamp(0.0, 100.0) as u8);
         Some(Player {
             name: text("display_name").or(text("name")).unwrap_or(&id).trim().to_string(),
@@ -74,6 +115,9 @@ impl Player {
             group,
             volume: if group { level("group_volume").or(level("volume_level")) } else { level("volume_level") },
             muted: item[if group { "group_volume_muted" } else { "volume_muted" }].as_bool().unwrap_or(false),
+            via: if kind == "group" { None } else { via(item) },
+            model: about("model"),
+            maker: about("manufacturer"),
             id,
         })
     }
@@ -127,7 +171,8 @@ impl Api {
     /// Plays one of our inputs on a player. Answers once it plays.
     pub fn play_input(&self, player: &str, input: &str) -> Result<()> {
         let source = format!("sendspin://audio_source/{input}");
-        self.call("players/cmd/select_source", json!({ "player_id": player, "source": source }), TIMEOUT).map(|_| ())
+        let answer = self.call("players/cmd/select_source", json!({ "player_id": player, "source": source }), TIMEOUT);
+        answer.map(|_| ()).map_err(|e| if e.to_string().contains("is unavailable") { away() } else { e })
     }
 
     pub fn stop(&self, player: &str) -> Result<()> {
@@ -209,6 +254,27 @@ mod tests {
             assert_eq!(parse(json!({ "player_id": "x", "name": "x", "type": kind })), None);
         }
         assert_eq!(parse(json!({ "player_id": "x", "name": "x", "type": "player", "enabled": false })), None);
+    }
+
+    #[test]
+    fn a_player_says_what_it_is() {
+        let parse = |v: Value| Player::parse(&v).unwrap();
+        let old = parse(json!({
+            "player_id": "media_player.x", "name": "Satellite", "provider": "hass_players--abc",
+            "device_info": { "model": "Unknown model", "manufacturer": "Unknown Manufacturer" },
+        }));
+        assert_eq!((old.via.as_deref(), old.model, old.maker), (Some("Home Assistant"), None, None));
+        let new = parse(json!({
+            "player_id": "up1", "name": "Satellite", "provider": "universal_player",
+            "device_info": { "model": "ReSpeaker", "manufacturer": "Seeed" },
+            "output_protocols": [
+                { "name": "DLNA", "priority": 10, "available": false },
+                { "name": "AirPlay", "priority": 50, "available": true },
+                { "name": "Sendspin", "priority": 20, "available": true },
+            ],
+        }));
+        assert_eq!((new.via.as_deref(), new.model.as_deref(), new.maker.as_deref()), (Some("Sendspin"), Some("ReSpeaker"), Some("Seeed")));
+        assert_eq!(parse(json!({ "player_id": "x", "name": "x", "provider": "fully_kiosk--1" })).via.as_deref(), Some("fully kiosk"));
     }
 
     #[test]

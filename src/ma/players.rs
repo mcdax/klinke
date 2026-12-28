@@ -21,13 +21,14 @@ use anyhow::{Context, Result, anyhow};
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 
-use super::api::{Api, Player, Problem};
+use super::api::{self, Api, Player, Problem};
 use super::source::{Source, Status};
 use super::{Identity, secret};
 use crate::audio::routing::{self, AudioStream, OutputSink, ROOM_SINK_PREFIX, SinkInfo};
 use crate::audio::tone;
 use crate::config::{Config, config_dir};
-use crate::speakers::{self, Ear, Msg, RETRY_AFTER, RoomState, Shared, TEST_SOUND_CLAIM, YIELD_QUIET};
+use crate::live::{self, Live, Way};
+use crate::speakers::{self, Command, Ear, Msg, RETRY_AFTER, RoomState, Shared, TEST_SOUND_CLAIM, YIELD_QUIET};
 use crate::volume::{SpeakerControl, VolumeLink};
 
 /// How far a player is behind the PC: half a second of buffer on both sides,
@@ -66,6 +67,19 @@ pub struct MusicAssistantStatus {
 pub struct PlayerStatus {
     pub id: String,
     pub name: String,
+    /// The name with what tells it from others of the same name.
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub via: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub maker: Option<String>,
+    /// The Sonos room that is this same speaker, if there is one: it can be
+    /// played directly, which is much quicker.
+    #[serde(default)]
+    pub room: Option<String>,
     /// Offered as a sound output, according to the settings.
     pub enabled: bool,
     pub state: RoomState,
@@ -75,11 +89,28 @@ pub struct PlayerStatus {
     pub error: Option<String>,
     pub playing_since: Option<u64>,
     pub delay_ms: u64,
-    /// Music Assistant does not know it any more, or it is switched off.
+    /// Music Assistant cannot reach it now, or does not know it any more.
     pub missing: bool,
     pub group: bool,
     pub volume: Option<u8>,
     pub muted: bool,
+}
+
+/// A player's name, with something added if others have the same one: how it
+/// is reached, or else what it is, or else a piece of its id.
+fn label(player: &Player, all: &[Player]) -> String {
+    let twins: Vec<&Player> = all.iter().filter(|p| p.id != player.id && speakers::same_name(&p.name, &player.name)).collect();
+    if twins.is_empty() {
+        return player.name.clone();
+    }
+    let telling = |what: fn(&Player) -> &Option<String>| {
+        what(player).clone().filter(|_| twins.iter().all(|twin| what(twin) != what(player)))
+    };
+    let mark = telling(|p| &p.via).or_else(|| telling(|p| &p.model)).unwrap_or_else(|| {
+        let letters: Vec<char> = player.id.chars().filter(|c| c.is_alphanumeric()).collect();
+        letters[letters.len().saturating_sub(4)..].iter().collect()
+    });
+    format!("{} · {mark}", player.name)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -244,7 +275,14 @@ impl Players {
         while index < self.outputs.len() {
             let output = &self.outputs[index];
             let playing = matches!(output.state, State::Playing(_));
-            let renamed = config.music_assistant.name.replace("{room}", &output.player.name) != output.description;
+            let known = self.link.as_ref().map_or(&[][..], |link| &link.known);
+            // When the other one of the same name goes away, this one keeps
+            // the name it has, and with it its place in the sound settings.
+            let wanted = match label(&output.player, known) {
+                plain if plain == output.player.name && output.name == plain => output.label.clone(),
+                label => label,
+            };
+            let renamed = config.music_assistant.name.replace("{room}", &wanted) != output.description;
             // The names are only known once Music Assistant has answered, so
             // an output stays while it does not.
             if !self.offered(&output.player, config)
@@ -270,10 +308,11 @@ impl Players {
             .collect();
         taken.extend(self.sinks());
         for player in wanted {
-            let slug = speakers::sink_name(&player.name);
+            let label = label(&player, &link.known);
+            let slug = speakers::sink_name(&label);
             let name = format!("{ROOM_SINK_PREFIX}ma-{}", slug.strip_prefix(ROOM_SINK_PREFIX).unwrap_or(&slug));
             let name = speakers::unique(name, &taken);
-            match PlayerOutput::new(&self.shared, link, &player, &name, config) {
+            match PlayerOutput::new(&self.shared, link, &player, label, &name, config) {
                 Ok(output) => {
                     info!("{} is available as a sound output", output.description);
                     self.errors.remove(&player.id);
@@ -346,7 +385,28 @@ impl Players {
         self.clear();
     }
 
-    pub fn status(&self, config: &Config, default_output: Option<&str>) -> Option<MusicAssistantStatus> {
+    /// The numbers behind the outputs that are playing.
+    pub fn live(&self, config: &Config, now: Instant) -> impl Iterator<Item = Live> {
+        self.outputs.iter().filter_map(move |output| {
+            let State::Playing(session) = &output.state else { return None };
+            let encoding = session.ear.encoding;
+            let mut sent = output.source.sent();
+            sent.delay_ms = live::ms(DELAY);
+            Some(Live {
+                sink: output.sink.name.clone(),
+                running_ms: live::ms(now.saturating_duration_since(session.started)),
+                encoding: encoding.describe(),
+                sample_rate: encoding.sample_rate,
+                nominal_kbps: encoding.bytes_per_second() * 8 / 1000,
+                block_ms: live::ms(config.capture_block()),
+                missing_ms: live::ms(session.ear.broadcast.missing().saturating_sub(session.missing_before)),
+                way: Way::MusicAssistant(sent),
+            })
+        })
+    }
+
+    /// `rooms` are the ids and names of the Sonos rooms.
+    pub fn status(&self, config: &Config, default_output: Option<&str>, rooms: &[(&str, &str)]) -> Option<MusicAssistantStatus> {
         if config.music_assistant.address.trim().is_empty() {
             return None;
         }
@@ -364,6 +424,9 @@ impl Players {
                 group: seen.is_some_and(|p| p.group),
                 volume: None,
                 muted: false,
+                via: seen.and_then(|p| p.via.clone()),
+                model: seen.and_then(|p| p.model.clone()),
+                maker: seen.and_then(|p| p.maker.clone()),
             }
         });
         let players = link.known.iter().cloned().chain(gone).map(|player| {
@@ -397,6 +460,11 @@ impl Players {
                 group: player.group,
                 volume: level.map_or(player.volume, |l| l.volume),
                 muted: level.map_or(player.muted, |l| l.muted),
+                label: output.map_or_else(|| label(&player, &link.known), |o| o.label.clone()),
+                room: rooms.iter().find(|(id, _)| *id == player.id).map(|(_, name)| name.to_string()),
+                via: player.via,
+                model: player.model,
+                maker: player.maker,
                 id: player.id,
                 name: player.name,
             }
@@ -505,6 +573,10 @@ impl Worker {
                             thread::sleep(Duration::from_millis(500));
                             api.play_input(&player.id, &input)
                         });
+                        if result.is_err() {
+                            // The player may have gone away since they were read.
+                            shared.send(Msg::Command(Command::ReadPlayers));
+                        }
                         let _ = answer.send(result);
                         shared.send(Msg::Wake);
                     }
@@ -575,10 +647,16 @@ struct Session {
     gone_since: Option<Instant>,
     no_streams_since: Option<Instant>,
     volume: Option<VolumeLink<PlayerVolume>>,
+    /// What the recording lacked when the session started.
+    missing_before: Duration,
 }
 
 struct PlayerOutput {
     player: Player,
+    /// The player's name when the output was made, and that with what told
+    /// it from others then.
+    name: String,
+    label: String,
     sink: OutputSink,
     sample_rate: u32,
     description: String,
@@ -599,12 +677,12 @@ struct PlayerOutput {
 }
 
 impl PlayerOutput {
-    fn new(shared: &Arc<Shared>, link: &Link, player: &Player, sink: &str, config: &Config) -> Result<Self> {
+    fn new(shared: &Arc<Shared>, link: &Link, player: &Player, label: String, sink: &str, config: &Config) -> Result<Self> {
         let sample_rate = config.encoding.sample_rate;
-        let description = config.music_assistant.name.replace("{room}", &player.name);
+        let description = config.music_assistant.name.replace("{room}", &label);
         let identity = Identity::derive(&secret(&config_dir())?, &player.id)?;
         let sink = OutputSink::create(sink, &description, sample_rate)?;
-        let source = Source::start(link.sendspin.clone(), &format!("Klinke: {}", player.name), identity, sample_rate)?;
+        let source = Source::start(link.sendspin.clone(), &format!("Klinke: {label}"), identity, sample_rate)?;
         let mut level = Level::default();
         level.read(player);
         let level = Arc::new(Mutex::new(level));
@@ -612,6 +690,8 @@ impl PlayerOutput {
             Worker::start(Arc::clone(shared), link.api.clone(), player.clone(), source.id().to_string(), Arc::clone(&level))?;
         Ok(PlayerOutput {
             player: player.clone(),
+            name: player.name.clone(),
+            label,
             sink,
             sample_rate,
             description,
@@ -630,6 +710,11 @@ impl PlayerOutput {
     }
 
     fn heard_of(&mut self, player: &Player) {
+        if player.available && !self.player.available {
+            // Whatever is waiting for it need not wait any longer.
+            self.error = None;
+            self.retry_at = None;
+        }
         self.player = player.clone();
         lock(&self.level).read(player);
     }
@@ -745,6 +830,10 @@ impl PlayerOutput {
 
     /// Has the player play our input.
     fn claim(&mut self, ear: Box<Ear>, config: &Config, now: Instant) -> State {
+        if !self.player.available {
+            self.failed(config, now, format!("{:#}", api::away()));
+            return State::Listening(ear);
+        }
         let reason = match self.source.status() {
             Status::Ready | Status::Streaming => None,
             Status::Connecting(None) => Some("Music Assistant has not answered yet".to_string()),
@@ -773,6 +862,7 @@ impl PlayerOutput {
             VolumeLink::start(&self.sink.name, player, config.volume.max)
         });
         State::Playing(Box::new(Session {
+            missing_before: ear.broadcast.missing(),
             ear: ear.afresh(now),
             started: now,
             started_at: SystemTime::now(),
@@ -905,7 +995,25 @@ mod tests {
     use super::*;
 
     fn player(volume: u8, muted: bool) -> Player {
-        Player { id: "p".into(), name: "Küche".into(), available: true, group: false, volume: Some(volume), muted }
+        Player { id: "p".into(), name: "Küche".into(), available: true, group: false, volume: Some(volume), muted, via: None, model: None, maker: None }
+    }
+
+    #[test]
+    fn players_of_the_same_name_are_told_apart() {
+        let named = |id: &str, name: &str, via: Option<&str>, model: Option<&str>| Player {
+            id: id.into(),
+            name: name.into(),
+            via: via.map(Into::into),
+            model: model.map(Into::into),
+            ..player(30, false)
+        };
+        let labels = |players: &[Player]| players.iter().map(|p| label(p, players)).collect::<Vec<_>>();
+        let (old, new) = (named("a.old", "Satellite", Some("Home Assistant"), None), named("up12", "satellite", Some("Sendspin"), None));
+        assert_eq!(labels(&[old.clone(), new, named("k", "Küche", None, None)]), ["Satellite · Home Assistant", "satellite · Sendspin", "Küche"]);
+        let same_way = named("b", "Satellite", Some("Home Assistant"), Some("Voice PE"));
+        assert_eq!(labels(&[old.clone(), same_way]), ["Satellite · aold", "Satellite · Voice PE"]);
+        let nothing_known = named("media_player.satellite_2", "Satellite", None, None);
+        assert_eq!(labels(&[old, nothing_known]), ["Satellite · Home Assistant", "Satellite · ite2"]);
     }
 
     #[test]

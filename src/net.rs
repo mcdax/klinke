@@ -46,6 +46,10 @@ pub fn local_addresses() -> Vec<(String, Ipv4Addr)> {
     addresses
 }
 
+pub fn is_wireless(interface: &str) -> bool {
+    std::path::Path::new("/sys/class/net").join(interface).join("wireless").exists()
+}
+
 pub fn hostname() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .ok()

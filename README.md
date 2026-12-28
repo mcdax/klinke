@@ -33,7 +33,7 @@ background. Press Enter to take its suggestions.
 It is also behind "Klinke" in your application menu, and `klinke open` in a
 terminal.
 
-**3. Play.** Click "Play here" on a room, then play anything on the PC. Or
+**3. Play.** Click "Send it here" on a room, then play anything on the PC. Or
 pick the room, such as "Kitchen (Sonos)", as the output in your desktop's sound
 settings.
 
@@ -134,7 +134,7 @@ Your settings stay in `~/.config/klinke`.
   Klinke leaves it alone until playback on the output stops and starts
   again.
 - **New rooms** are found by themselves within ten minutes, or at once with
-  "Search for rooms again" in the panel.
+  "Search again" under "Choose outputs" in the panel.
 
 Your desktop remembers the output you picked by name, so after a restart the
 same room is selected again.
@@ -150,8 +150,10 @@ the kitchen, an ESPHome speaker, a group of players.
    has to approve its own inputs there.
 2. In the control panel, open Settings, Music Assistant, and enter the
    server's address, such as `http://192.168.1.10:8095`, and the token.
-3. The players now appear on the Rooms page. "Offer as output" on the ones you
-   want makes each an output such as "Kitchen (Music Assistant)".
+3. On the Rooms page, open "Choose outputs" and switch on the players you want.
+   Each becomes an output such as "Kitchen (Music Assistant)". Where two players
+   have the same name, the dialog says what sets them apart, and players that
+   cannot be reached at the moment are at the end of the list.
 
 From then on they behave like rooms: the sound starts the player, the output's
 volume and mute control it, and after 15 seconds of silence it is released. If
@@ -174,13 +176,32 @@ your user only.
 running Klinke at `http://127.0.0.1:8008` and reachable from this PC only.
 It speaks English and German.
 
-- **Rooms:** where the PC's sound goes, as a cable from the PC to a room.
-  "Play here" plugs it into another room. Each room has its volume, and under
-  "Details" its delay, its loudest volume and a test sound.
+- **Rooms:** where the PC's sound goes now, with its volume, stays in sight at
+  the top. "Send it here" in the list below plugs it into another room. "Details"
+  has a room's volume, its delay, its loudest volume and a test sound.
+  "Choose outputs" decides which rooms and players are in the list at all.
+- **Expert values,** also on the Rooms page, unfold what the running stream is
+  doing, second by second; see [Expert values](#expert-values).
 - **Settings:** everything in the table below. Saving applies at once; only
   rooms whose stream is affected restart.
 - **Help:** checks everything Klinke depends on, shows its latest
   messages, and restarts or quits it.
+
+### Expert values
+
+They follow the sound on its way:
+
+- **On this PC:** the format, the length of the recorded blocks, and sound the
+  PC failed to record in time.
+- **On the way:** the data rate and what it should be, how much sound is waiting
+  in the PC, how often the network could not keep up, and the way it takes:
+  network interface, addresses, connections. Two curves show the last minute.
+- **At the speaker:** the delay, how much was skipped, and what is left of the
+  speaker's buffer. For a player of Music Assistant, the state of its input and
+  the round trip to the server instead.
+
+Values with ≈ are calculated: no speaker says how full its buffer is.
+"Copy the values" puts them on the clipboard, for a bug report for example.
 
 ### The tray icon
 
@@ -493,7 +514,6 @@ Start with `klinke doctor`, or "Check everything" on the panel's Help page.
 
 ## Limitations
 
-- No tray icon.
 - Discovery is IPv4 only.
 - Music Assistant is reached over plain `http`, in the home network. The sound
   itself is encrypted; the token is not.

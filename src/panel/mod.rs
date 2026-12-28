@@ -178,6 +178,7 @@ fn route(request: &Request, state: &State) -> Response {
         ("GET", "/") => return Response::html(PAGE),
         ("GET", "/icon.svg") => return Response::with_type(200, "image/svg+xml", ICON.as_bytes().to_vec()),
         ("GET", "/api/state") => Ok(state_json(state)),
+        ("GET", "/api/live") => Ok(live_json(state)),
         ("GET", "/api/system") => Ok(system_json(state)),
         ("GET", "/api/config") => Ok(config_json(state)),
         ("PUT", "/api/config") => put_config(request, state),
@@ -234,6 +235,18 @@ fn state_json(state: &State) -> Value {
         "calibration": state.shared.calibration(),
         "format": state.shared.config().encoding.format,
     })
+}
+
+/// The numbers behind the running streams, asked for every second while the
+/// expert view is open.
+fn live_json(state: &State) -> Value {
+    let networks: Vec<Value> = net::local_addresses()
+        .iter()
+        .map(|(interface, address)| {
+            json!({ "interface": interface, "address": address.to_string(), "wireless": net::is_wireless(interface) })
+        })
+        .collect();
+    json!({ "streams": state.shared.live(), "networks": networks })
 }
 
 /// What changes rarely: read once when the page opens.

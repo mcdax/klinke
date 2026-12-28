@@ -6,7 +6,7 @@
 //! output takes its sound back. The connection stays open in between, so a
 //! start takes no time.
 
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -20,6 +20,7 @@ use tungstenite::{Message, WebSocket};
 
 use super::clock::{Measurement, TimeFilter};
 use super::noise::{self, Identity, Keys};
+use crate::live::{self, Sent};
 use crate::server::{Broadcast, Chunk};
 
 const ROLE: &str = "source@v1";
@@ -70,6 +71,21 @@ struct State {
     offer: Option<Offer>,
     /// How often Music Assistant has ended a running stream.
     stops: u64,
+    /// The two ends of the connection: Music Assistant's and ours.
+    ends: Option<(IpAddr, IpAddr)>,
+    round_trip: Option<Duration>,
+    /// What has been sent since the sound was offered.
+    traffic: Traffic,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Traffic {
+    sent: u64,
+    waiting: Duration,
+    most: Duration,
+    dropped: Duration,
+    blocked: Option<Instant>,
+    starts: u64,
 }
 
 struct Shared {
@@ -98,7 +114,14 @@ impl Source {
     /// connected. The sound offered later has `sample_rate`.
     pub fn start(server: String, name: &str, identity: Identity, sample_rate: u32) -> Result<Self> {
         let shared = Arc::new(Shared {
-            state: Mutex::new(State { status: Status::Connecting(None), offer: None, stops: 0 }),
+            state: Mutex::new(State {
+                status: Status::Connecting(None),
+                offer: None,
+                stops: 0,
+                ends: None,
+                round_trip: None,
+                traffic: Traffic::default(),
+            }),
             quit: AtomicBool::new(false),
         });
         let id = identity.id();
@@ -128,7 +151,34 @@ impl Source {
     /// it, starting with what is recorded from now on.
     pub fn play(&self, broadcast: &Arc<Broadcast>) {
         let sound = Some(broadcast.subscribe_counted().0);
-        self.shared.lock().offer = Some(Offer { broadcast: Arc::clone(broadcast), sound });
+        let mut state = self.shared.lock();
+        state.offer = Some(Offer { broadcast: Arc::clone(broadcast), sound });
+        state.traffic = Traffic::default();
+    }
+
+    /// What has gone through this input, for the panel's expert view.
+    pub fn sent(&self) -> Sent {
+        let state = self.shared.lock();
+        let traffic = &state.traffic;
+        Sent {
+            state: match state.status {
+                Status::Connecting(_) => "connecting",
+                Status::Unapproved => "unapproved",
+                Status::Ready => "ready",
+                Status::Streaming => "streaming",
+            }
+            .to_string(),
+            server: state.ends.map(|(server, _)| server),
+            local: state.ends.map(|(_, local)| local),
+            sent_bytes: traffic.sent,
+            waiting_ms: live::ms(traffic.waiting),
+            waiting_most_ms: live::ms(traffic.most),
+            dropped_ms: live::ms(traffic.dropped),
+            blocked_ms: traffic.blocked.map_or(0, |since| live::ms(since.elapsed())),
+            round_trip_us: state.round_trip.map(|r| r.as_micros() as u64),
+            starts: traffic.starts,
+            delay_ms: 0,
+        }
     }
 
     /// Takes the sound back, which ends a running stream.
@@ -319,6 +369,8 @@ impl<'a> Connection<'a> {
         let tcp = socket.get_ref();
         tcp.set_read_timeout(Some(IDLE_WAIT))?;
         tcp.set_write_timeout(Some(MAX_BLOCKED))?;
+        let ends = tcp.peer_addr().ok().zip(tcp.local_addr().ok());
+        shared.lock().ends = ends.map(|(server, local)| (server.ip(), local.ip()));
         let now = Instant::now();
         Ok(Connection {
             peer,
@@ -573,7 +625,9 @@ impl<'a> Connection<'a> {
         let timeline = Timeline::new(self.peer.sample_rate, waiting.len() / FRAME, self.now());
         self.stream = Some(Stream { sound: Some(sound), waiting, timeline });
         self.socket.get_ref().set_nonblocking(true)?;
-        self.shared.lock().status = Status::Streaming;
+        let mut state = self.shared.lock();
+        state.status = Status::Streaming;
+        state.traffic.starts += 1;
         Ok(())
     }
 
@@ -582,6 +636,10 @@ impl<'a> Connection<'a> {
             return Ok(());
         }
         self.socket.get_ref().set_nonblocking(false)?;
+        {
+            let traffic = &mut self.shared.lock().traffic;
+            (traffic.waiting, traffic.blocked) = (Duration::ZERO, None);
+        }
         self.show_status();
         self.send("client-stream/end", json!({}))
     }
@@ -626,6 +684,10 @@ impl<'a> Connection<'a> {
             stream.timeline.arrived(stream.waiting.len() / FRAME, self.now());
         }
         let piece = self.peer.sample_rate as usize * PIECE_MS / 1000 * FRAME;
+        let rate = u64::from(self.peer.sample_rate);
+        let length = |bytes: usize| Duration::from_micros((bytes / FRAME) as u64 * 1_000_000 / rate);
+        let waiting = length(stream.waiting.len());
+        let (mut sent, mut dropped) = (0, Duration::ZERO);
         let mut result = Ok(());
         let mut done = 0;
         while stream.waiting.len() - done >= piece && result.is_ok() {
@@ -636,11 +698,24 @@ impl<'a> Connection<'a> {
                 plain.push(12);
                 plain.extend_from_slice(&self.clock.server_time(time).to_be_bytes());
                 plain.extend_from_slice(&stream.waiting[done..done + piece]);
+                sent += plain.len() as u64;
                 result = self.send_plain(&plain);
+            } else {
+                dropped += Duration::from_millis(PIECE_MS as u64);
             }
             done += piece;
         }
         stream.waiting.drain(..done);
+        let mut state = self.shared.lock();
+        let traffic = &mut state.traffic;
+        traffic.sent += sent;
+        traffic.dropped += dropped;
+        // What a network that is stuck has not taken waits as well.
+        let blocked = self.blocked.map_or(Duration::ZERO, |since| since.elapsed());
+        traffic.waiting = length(stream.waiting.len()) + blocked;
+        traffic.most = traffic.most.max(waiting + blocked);
+        traffic.blocked = self.blocked;
+        drop(state);
         self.stream = Some(stream);
         result
     }
@@ -693,6 +768,7 @@ impl<'a> Connection<'a> {
         if burst.left == 0 {
             if let Some(best) = self.burst.take().and_then(|b| b.best) {
                 self.clock.update(best);
+                self.shared.lock().round_trip = Some(Duration::from_micros(2 * best.max_error.max(0) as u64));
             }
             return Ok(());
         }

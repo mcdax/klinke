@@ -19,6 +19,7 @@ use log::{debug, info, warn};
 
 use crate::audio::trim::{TrimPlan, Trimmer};
 use crate::format::{CHANNELS, Encoding, Format, PCM_FRAME_BYTES};
+use crate::live::{self, Traffic};
 use crate::sonos;
 
 pub type Chunk = Arc<[u8]>;
@@ -177,8 +178,59 @@ struct Stream {
     clients: AtomicUsize,
     /// How often one of its connections fell behind the live sound.
     stalls: AtomicU64,
+    /// Bytes sent over all its connections.
+    sent: AtomicU64,
+    connections: AtomicU64,
+    /// The newest connection. It stays when that has ended.
+    newest: Mutex<Option<Newest>>,
     /// Set when the stream is removed; its connections then end.
     closed: AtomicBool,
+}
+
+/// What there is to know about a stream's newest connection.
+struct Newest {
+    speaker: IpAddr,
+    local: Option<IpAddr>,
+    since: Instant,
+    /// The byte of the broadcast it has got to, and the furthest it has been
+    /// behind.
+    position: u64,
+    most: Duration,
+    skipped: Duration,
+}
+
+impl Stream {
+    fn newest(&self) -> std::sync::MutexGuard<'_, Option<Newest>> {
+        self.newest.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// How much sound has been published after byte `position`.
+    fn since(&self, position: u64) -> Duration {
+        let queued = self.broadcast.published().saturating_sub(position);
+        Duration::from_millis(queued * 1000 / self.encoding.bytes_per_second().max(1))
+    }
+
+    fn traffic(&self) -> Traffic {
+        let open = self.clients.load(Ordering::SeqCst);
+        let newest = self.newest();
+        let mut traffic = Traffic {
+            open,
+            connections: self.connections.load(Ordering::SeqCst),
+            sent_bytes: self.sent.load(Ordering::SeqCst),
+            stalls: self.stalls.load(Ordering::SeqCst),
+            ..Traffic::default()
+        };
+        if let Some(newest) = newest.as_ref() {
+            let waiting = if open > 0 { self.since(newest.position) } else { Duration::ZERO };
+            traffic.speaker = Some(newest.speaker);
+            traffic.local = newest.local;
+            traffic.connected_ms = if open > 0 { live::ms(newest.since.elapsed()) } else { 0 };
+            traffic.waiting_ms = live::ms(waiting);
+            traffic.waiting_most_ms = live::ms(waiting.max(newest.most));
+            traffic.skipped_ms = live::ms(newest.skipped);
+        }
+        traffic
+    }
 }
 
 struct Shared {
@@ -232,6 +284,9 @@ impl StreamServer {
             broadcast,
             clients: AtomicUsize::new(0),
             stalls: AtomicU64::new(0),
+            sent: AtomicU64::new(0),
+            connections: AtomicU64::new(0),
+            newest: Mutex::new(None),
             closed: AtomicBool::new(false),
         });
         self.shared.streams.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone(), stream);
@@ -261,6 +316,11 @@ impl StreamServer {
     /// sound: a sign that the network to the speaker does not keep up.
     pub fn stalls(&self, path: &str) -> u64 {
         self.shared.stream(path).map_or(0, |s| s.stalls.load(Ordering::SeqCst))
+    }
+
+    /// What has gone through the stream, for the panel's expert view.
+    pub fn traffic(&self, path: &str) -> Traffic {
+        self.shared.stream(path).map_or_else(Traffic::default, |s| s.traffic())
     }
 
     pub fn shutdown(&mut self) {
@@ -499,13 +559,22 @@ fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -
             if format.is_pcm() {
                 stream.write_all(&wav_header(offered.encoding.sample_rate))?;
             }
+            let started = Instant::now();
+            offered.connections.fetch_add(1, Ordering::SeqCst);
+            *offered.newest() = Some(Newest {
+                speaker: peer.ip(),
+                local: stream.local_addr().ok().map(|a| a.ip()),
+                since: started,
+                position: published_before,
+                most: Duration::ZERO,
+                skipped: Duration::ZERO,
+            });
             let _client = ClientGuard::new(&offered.clients);
             info!("Speaker connected from {peer}");
-            let started = Instant::now();
             let mut trimmer = Trimmer::new(offered.encoding, offered.trim, started);
             let mut sent = 0u64;
             let stop = [&shared.stop, &offered.closed];
-            let mut lag = Lag::new(&offered, published_before);
+            let mut lag = Lag::new(&offered, published_before, started);
             let result = forward(&mut stream, &receiver, &stop, &mut trimmer, &mut lag, peer, &mut sent);
             let seconds = started.elapsed().as_secs_f64();
             let kbps = if seconds > 0.0 { sent as f64 * 8.0 / 1000.0 / seconds } else { 0.0 };
@@ -519,32 +588,34 @@ fn handle_connection(mut stream: TcpStream, peer: SocketAddr, shared: &Shared) -
 /// since it subscribed and has not been written to it yet.
 struct Lag<'a> {
     stream: &'a Stream,
-    published_before: u64,
-    taken: u64,
-    bytes_per_second: u64,
+    /// The byte of the broadcast it has got to.
+    position: u64,
+    /// When it began, which tells whether a newer one has taken over.
+    began: Instant,
     /// Stalls counted since it was last caught up.
     stalls: u32,
 }
 
 impl<'a> Lag<'a> {
-    fn new(stream: &'a Stream, published_before: u64) -> Self {
-        Lag {
-            stream,
-            published_before,
-            taken: 0,
-            bytes_per_second: stream.encoding.bytes_per_second().max(1),
-            stalls: 0,
+    fn new(stream: &'a Stream, published_before: u64, began: Instant) -> Self {
+        Lag { stream, position: published_before, began, stalls: 0 }
+    }
+
+    /// Bytes from the queue that have been written, or skipped by the trim,
+    /// which has left out `skipped` so far.
+    fn took(&mut self, bytes: u64, skipped: Duration) {
+        // Right before taking them, it was the furthest behind.
+        let most = self.now();
+        self.position += bytes;
+        if let Some(newest) = self.stream.newest().as_mut().filter(|n| n.since == self.began) {
+            newest.position = self.position;
+            newest.most = newest.most.max(most);
+            newest.skipped = skipped;
         }
     }
 
-    /// Bytes from the queue that have been written, or skipped by the trim.
-    fn took(&mut self, bytes: u64) {
-        self.taken += bytes;
-    }
-
     fn now(&self) -> Duration {
-        let queued = self.stream.broadcast.published().saturating_sub(self.published_before + self.taken);
-        Duration::from_millis(queued * 1000 / self.bytes_per_second)
+        self.stream.since(self.position)
     }
 
     /// Counts a stall when the connection falls behind, and another for
@@ -608,7 +679,7 @@ fn forward(
                     info!("Skipped {} ms of {peer}'s start-up buffer", trimmer.skipped().as_millis());
                 }
                 if batch.is_empty() {
-                    lag.took(taken);
+                    lag.took(taken, trimmer.skipped());
                     continue;
                 }
                 if let Err(e) = stream.write_all(&batch) {
@@ -620,7 +691,8 @@ fn forward(
                     return Err(e);
                 }
                 *sent += batch.len() as u64;
-                lag.took(taken);
+                lag.stream.sent.fetch_add(batch.len() as u64, Ordering::SeqCst);
+                lag.took(taken, trimmer.skipped());
                 lag.check(peer);
             }
             Err(RecvTimeoutError::Timeout) => {}

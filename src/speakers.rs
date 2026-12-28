@@ -36,6 +36,7 @@ use crate::config::{Config, DelayMode, TrimSource};
 use crate::doctor;
 use crate::format::{Encoding, Format};
 use crate::ma::api::{Api, Player, Problem};
+use crate::live::{self, Fetched, Live, Way};
 use crate::ma::players::{MusicAssistantStatus, Players};
 use crate::net;
 use crate::probe::{self, Probe};
@@ -271,6 +272,8 @@ pub struct Shared {
     config: Mutex<Config>,
     config_error: Mutex<Option<String>>,
     snapshot: Mutex<Snapshot>,
+    /// The numbers behind the running streams.
+    live: Mutex<Vec<Live>>,
     calibration: Mutex<Option<calibrate::Status>>,
     /// The default output the user had chosen before one of Klinke's was
     /// picked, in the panel or from the tray.
@@ -294,6 +297,10 @@ impl Shared {
 
     pub fn snapshot(&self) -> Snapshot {
         lock(&self.snapshot).clone()
+    }
+
+    pub fn live(&self) -> Vec<Live> {
+        lock(&self.live).clone()
     }
 
     pub fn calibration(&self) -> Option<calibrate::Status> {
@@ -349,6 +356,7 @@ impl Service {
             config: Mutex::new(config),
             config_error: Mutex::new(config_error),
             snapshot: Mutex::new(Snapshot::default()),
+            live: Mutex::new(Vec::new()),
             calibration: Mutex::new(None),
             own_output: Mutex::new(None),
             sender: Mutex::new(sender),
@@ -717,6 +725,36 @@ impl Daemon {
             self.measure_by_itself(now);
         }
         self.publish();
+        let live = self.live(now);
+        *lock(&self.shared.live) = live;
+    }
+
+    /// The numbers behind everything that is playing.
+    fn live(&self, now: Instant) -> Vec<Live> {
+        let rooms = self.outputs.iter().filter_map(|output| {
+            let (State::Playing(session), Some(server)) = (&output.state, &self.server) else { return None };
+            let encoding = session.ear.encoding;
+            let missing = session.ear.broadcast.missing().saturating_sub(session.missing_before);
+            let mut fetched = Fetched {
+                traffic: server.traffic(&session.path),
+                trim_ms: live::ms(session.trim),
+                trim_source: trim_source_key(session.trim_source).to_string(),
+                fallback: output.fallback.is_some(),
+                ..Fetched::default()
+            };
+            fetched.estimate(&encoding, session.untrimmed_delay, missing);
+            Some(Live {
+                sink: output.sink.name.clone(),
+                running_ms: live::ms(now.saturating_duration_since(session.started)),
+                encoding: encoding.describe(),
+                sample_rate: encoding.sample_rate,
+                nominal_kbps: encoding.bytes_per_second() * 8 / 1000,
+                block_ms: live::ms(self.config.capture_block()),
+                missing_ms: live::ms(missing),
+                way: Way::Sonos(fetched),
+            })
+        });
+        rooms.chain(self.players.live(&self.config, now)).collect()
     }
 
     /// Saves the trims that rooms lowered because their speaker ran dry, so
@@ -1458,6 +1496,7 @@ impl Daemon {
         } else {
             Phase::Ready
         };
+        let speakers: Vec<(&str, &str)> = self.zones.iter().map(|z| (z.speaker.uuid.as_str(), z.name.as_str())).collect();
         let snapshot = Snapshot {
             phase,
             rooms,
@@ -1465,7 +1504,7 @@ impl Daemon {
             encoding: config.encoding().describe(),
             notices,
             local_output: self.local_output.clone(),
-            music_assistant: self.players.status(config, self.default_output.as_deref()),
+            music_assistant: self.players.status(config, self.default_output.as_deref(), &speakers),
         };
         let mut published = lock(&self.shared.snapshot);
         if *published != snapshot {

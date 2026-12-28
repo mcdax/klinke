@@ -322,7 +322,7 @@ pub fn run(options: &Options) -> Result<()> {
         Some(panel) => {
             println!("  The control panel:  {panel}");
             println!("  (also \"Klinke\" in your application menu, or `klinke open`)\n");
-            println!("  • Click \"Play here\" on a room there and play anything on this PC.");
+            println!("  • Click \"Send it here\" on a room there and play anything on this PC.");
         }
         None => println!("  • The control panel opens with `klinke open`, once Klinke is running."),
     }

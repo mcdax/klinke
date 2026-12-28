@@ -23,14 +23,13 @@
   --pink-wash: #f6e3ea;
   --blue: #2f7db8;
   --amber: #b8770f;
+  --amber-ink: #865400;
   --amber-wash: #f6ead2;
   --red: #b8402c;
   --red-wash: #f7e1dc;
   --serif: ui-serif, "Noto Serif", "DejaVu Serif", "Liberation Serif", Georgia, serif;
   --sans: system-ui, "Noto Sans", "Ubuntu Sans", Ubuntu, Cantarell, "DejaVu Sans", sans-serif;
-  --rail: 3.5rem;
-  --trunk: 1.05rem;
-  --socket-y: 1.72rem;
+  --rail: 3.3rem;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -45,6 +44,7 @@
     --pink-wash: #43303a;
     --blue: #8fc1ea;
     --amber: #e6b25a;
+    --amber-ink: #e6b25a;
     --amber-wash: #40372a;
     --red: #ee8f7d;
     --red-wash: #45302c;
@@ -62,9 +62,9 @@ button, input, select { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; gap: .6rem; font: 600 1.25rem/1 var(--serif); letter-spacing: -.01em; margin-right: auto; }
 .brand img { width: 1.9rem; height: 1.9rem; display: block; }
 .tabs { display: flex; gap: .25rem; }
-.tabs button { background: none; border: 0; padding: .45rem .7rem; border-radius: 4px; cursor: pointer; color: var(--muted); border-bottom: 3px solid transparent; border-radius: 4px 4px 0 0; }
-.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--lime); font-weight: 600; }
-.tabs button:hover { color: var(--ink); }
+.tabs a { padding: .45rem .7rem; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+.tabs a[aria-current] { color: var(--ink); border-bottom-color: var(--lime); font-weight: 600; }
+.tabs a:hover { color: var(--ink); }
 .lang { background: none; border: 1px solid var(--rule); border-radius: 4px; padding: .3rem .55rem; cursor: pointer; font-size: .8125rem; color: var(--muted); }
 .lang:hover { color: var(--ink); border-color: var(--muted); }
 
@@ -81,49 +81,84 @@ h2 { font: 500 1.25rem/1.3 var(--serif); margin: 0 0 .15rem; }
 .notice code { display: inline-block; margin-top: .4rem; }
 code { font: .875em/1.4 ui-monospace, "DejaVu Sans Mono", monospace; background: color-mix(in srgb, var(--ink) 9%, transparent); padding: .12em .4em; border-radius: 3px; overflow-wrap: anywhere; }
 
-/* The patch list: a cable runs from this PC's line-out to the chosen output */
-.patch { background: var(--face); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
-.source { display: grid; grid-template-columns: var(--rail) 1fr; align-items: center; min-height: 3.6rem; border-bottom: 1px solid var(--rule); background: color-mix(in srgb, var(--panel) 55%, var(--face)); }
-.source .label { padding: .7rem 1rem .7rem 0; }
-.source .label b { font-weight: 600; }
-.source .label span { color: var(--muted); display: block; font-size: .875rem; }
-.rail { position: relative; align-self: stretch; }
-.jack { position: absolute; left: calc(var(--trunk) - .55rem); top: 50%; width: 1.25rem; height: 1.25rem; margin-top: -.625rem; border-radius: 50%; background: var(--lime); box-shadow: inset 0 0 0 .3rem var(--lime), inset 0 0 0 .42rem var(--ink); }
-.source .rail::after { content: ""; position: absolute; left: var(--trunk); top: calc(50% + .6rem); bottom: 0; border-left: 3px solid var(--lime); }
-.source.unplugged .rail::after { display: none; }
+/* Where the sound goes: a cable from this PC's line-out to the output */
+#now { position: sticky; top: .4rem; z-index: 3; }
+.now { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 11.5rem auto; align-items: center; gap: .4rem 1.25rem; background: var(--face); border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.1rem 1rem 0; box-shadow: 0 .5rem .8rem -.5rem color-mix(in srgb, #000 22%, transparent); }
+.cable { position: relative; height: 1.5rem; }
+.cable::before { content: ""; position: absolute; left: 0; right: 1rem; top: calc(50% - 2px); height: 4px; background: var(--lime); }
+.cable::after { content: ""; position: absolute; right: 0; top: 50%; width: 1.5rem; height: 1.5rem; margin-top: -.75rem; border-radius: 50%; background: var(--lime); box-shadow: inset 0 0 0 .3rem var(--lime), inset 0 0 0 .48rem #1d2321; }
+.now.live .cable::before { background: repeating-linear-gradient(to right, var(--lime) 0 .8rem, color-mix(in srgb, var(--lime) 55%, var(--face)) .8rem 1.2rem); background-size: 1.2rem 100%; animation: run 1.1s linear infinite; }
+.now.wait .cable::before { background: repeating-linear-gradient(to right, var(--amber) 0 .5rem, transparent .5rem .8rem); }
+.now.bad .cable::before { right: 3rem; background: var(--red); }
+.now.bad .cable::after { background: none; border: 2px dashed var(--red); box-shadow: none; }
+@keyframes run { from { background-position-x: 0; } to { background-position-x: 1.2rem; } }
+.now .to { color: var(--muted); font-size: .875rem; margin: 0; }
+.now h1 { margin: 0; font-size: 1.75rem; overflow-wrap: anywhere; }
+.now h1:focus { outline: none; }
+.now .state { margin: .1rem 0 0; }
+.now .note { grid-column: 2 / -1; }
+.now .fader { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
+.now .fader input { flex: 1 1 7rem; }
+.now > .wide { grid-column: 2 / span 2; }
+.state { color: var(--muted); font-size: .875rem; }
+.state.live { color: var(--lime-ink); }
+.state.wait { color: var(--amber-ink); }
+.state.bad { color: var(--red); }
+.note { font-size: .875rem; margin: .2rem 0 0; max-width: 42rem; }
+.note p { margin: 0; }
+.mark { font: 400 .8125rem/1.3 var(--sans); color: var(--muted); letter-spacing: 0; border: 1px solid var(--rule); border-radius: 3px; padding: .05em .4em; margin-left: .5rem; vertical-align: .18em; white-space: nowrap; }
+details.tech { font-size: .875rem; margin-top: .3rem; }
+details.tech > summary { color: var(--muted); }
+summary { cursor: pointer; }
+summary:hover { color: var(--ink); }
+#notices:not(:empty) { margin-top: .9rem; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.row { display: grid; grid-template-columns: var(--rail) 1fr; border-bottom: 1px solid var(--rule); }
+/* Expert view: the sound's way from the PC to the speaker */
+.lid { display: flex; justify-content: flex-end; gap: .5rem; margin: .35rem 0 0; }
+.lid .btn { font-size: .875rem; }
+.btn.fold::after { content: ""; display: inline-block; width: .42em; height: .42em; margin-left: .55em; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-.18em) rotate(45deg); }
+.btn.fold[aria-expanded="true"]::after { transform: translateY(.06em) rotate(225deg); }
+.expert { border: 1px solid var(--rule); border-radius: 10px; background: color-mix(in srgb, var(--panel) 55%, var(--face)); padding: .9rem 1.1rem 1rem; margin: .35rem 0 0; }
+.expert h3 { font: 600 .9375rem/1.3 var(--sans); margin: 0 0 .5rem; }
+.expert h2 { font-size: 1.125rem; margin-bottom: .6rem; }
+.expert .stream + .stream { border-top: 1px solid var(--rule); margin-top: 1rem; padding-top: .9rem; }
+.stages { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem 1.6rem; }
+.expert dl { margin: 0; font-size: .8125rem; }
+.expert dl div { display: flex; justify-content: space-between; gap: .8rem; padding: .08rem 0; }
+.expert dt { color: var(--muted); }
+.expert dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.expert dd.alert { color: var(--red); font-weight: 600; }
+.expert small { display: block; color: var(--muted); font-size: .75rem; margin: 0 0 .5rem; }
+.expert canvas { width: 100%; height: 3rem; display: block; margin: .15rem 0 .25rem; border-bottom: 1px solid var(--rule); }
+.expert .fine { color: var(--muted); font-size: .8125rem; margin: .8rem 0 0; display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.expert > p { margin: 0; color: var(--muted); font-size: .875rem; }
+
+/* The outputs: a row of sockets, one of them with the plug in it */
+.listhead { display: flex; align-items: baseline; gap: 1rem; margin: 1.5rem 0 .5rem; }
+.listhead h2 { margin-right: auto; }
+.patch { background: var(--face); border: 1px solid var(--rule); border-radius: 10px; }
+.row { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
 .row:last-child { border-bottom: 0; }
-.row.part { background: color-mix(in srgb, var(--panel) 55%, var(--face)); }
-.row.part .label { padding: .7rem 1rem .7rem 0; }
+.row.part { background: color-mix(in srgb, var(--panel) 55%, var(--face)); padding: .45rem 1rem .45rem 0; font-size: .875rem; }
 .row.part b { font-weight: 600; }
-.row.part span { color: var(--muted); display: block; font-size: .875rem; }
-.row.through .rail { grid-row: 1 / span 2; }   /* also beside the open details */
-.row.through .rail::before { content: ""; position: absolute; left: var(--trunk); top: 0; bottom: -1px; border-left: 3px solid var(--lime); }
-.row.end .rail::before { content: ""; position: absolute; left: var(--trunk); top: 0; height: var(--socket-y); width: calc(var(--rail) - var(--trunk) - 1.35rem); border-left: 3px solid var(--lime); border-bottom: 3px solid var(--lime); border-bottom-left-radius: .8rem; }
-.socket { position: absolute; right: .35rem; top: calc(var(--socket-y) - .56rem); width: 1.12rem; height: 1.12rem; border-radius: 50%; border: 2px solid var(--muted); background: var(--face); }
-.row.end .socket { border-color: var(--lime); background: var(--lime); box-shadow: inset 0 0 0 .2rem var(--lime), inset 0 0 0 .34rem var(--ink); }
-.moved .row.end:not(.live) .socket { animation: plug .28s ease-out; }
-.row.live .socket { border-color: var(--lime); box-shadow: 0 0 0 0 color-mix(in srgb, var(--lime) 70%, transparent); animation: breathe 2.4s ease-in-out infinite; }
-.row.end.live .socket { box-shadow: inset 0 0 0 .2rem var(--lime), inset 0 0 0 .34rem var(--ink), 0 0 0 0 color-mix(in srgb, var(--lime) 70%, transparent); animation: breathe-plugged 2.4s ease-in-out infinite; }
-.row.wait .socket { border-color: var(--amber); }
-.row.fail .socket { border-color: var(--red); }
-.row.off .socket { border-style: dashed; }
-@keyframes plug { from { transform: scale(.4); } to { transform: scale(1); } }
-@keyframes breathe { 50% { box-shadow: 0 0 0 .4rem transparent; } }
-@keyframes breathe-plugged { 50% { box-shadow: inset 0 0 0 .2rem var(--lime), inset 0 0 0 .34rem var(--ink), 0 0 0 .4rem transparent; } }
-
-.strip { display: grid; grid-template-columns: minmax(11rem, 1.25fr) minmax(10rem, 1fr) auto; align-items: center; gap: .5rem 1.25rem; padding: .8rem 1rem .8rem 0; }
-.place { min-width: 0; }
-.place .name { font: 500 1.5625rem/1.2 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
-.row.local .strip { grid-template-columns: 1fr auto; }
-.row.local .place .name { font-size: 1.25rem; }
-.row.off .place .name { color: var(--muted); }
-.place .says { color: var(--muted); font-size: .875rem; margin-top: .1rem; }
-.place .says.bad { color: var(--red); }
-.fader { display: flex; align-items: center; gap: .6rem; }
+.row.part span { color: var(--muted); margin-left: .5rem; }
+.socket { width: 1.12rem; height: 1.12rem; border-radius: 50%; border: 2px solid var(--muted); margin: 1.05rem 0 0 1.1rem; }
+.row.here .socket { border-color: var(--lime); background: var(--lime); box-shadow: inset 0 0 0 .2rem var(--lime), inset 0 0 0 .34rem #1d2321; }
+.row.away .socket { border-style: dashed; }
+.row.here.bad .socket { border: 2px dashed var(--red); background: none; box-shadow: none; }
+.row.here.bad .btn.here { color: var(--muted); }
+.row.away .name { color: var(--muted); }
+.strip { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .3rem 1rem; padding: .55rem 1rem .6rem 0; }
+.place .name { font: 500 1.25rem/1.25 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.fader { display: flex; align-items: center; gap: .6rem; min-width: 0; }
 .fader output { font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: right; font-size: .875rem; color: var(--muted); }
-.acts { display: flex; gap: .4rem; justify-content: flex-end; flex-wrap: wrap; }
+.fader .btn { font-size: .875rem; }
+.strip .fader { width: 15rem; }
+.acts { display: flex; gap: .4rem; justify-content: flex-end; }
+.acts .btn.pick { min-width: 9.6rem; }
+.btn.here { border-color: transparent; background: none; color: var(--lime-ink); font-weight: 600; cursor: default; }
+.under { display: flex; gap: .5rem 1rem; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .875rem; margin: .7rem 0 0; }
 
 /* Controls */
 .btn { background: var(--face); border: 1px solid var(--muted); border-radius: 4px; padding: .4rem .8rem; cursor: pointer; white-space: nowrap; line-height: 1.3; }
@@ -146,28 +181,43 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 input[type=range].mic-fill::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--pink) var(--fill), var(--rule) var(--fill)); }
 input[type=range].mic-fill::-moz-range-progress { background: var(--pink); }
 
-input[type=text], input[type=password], input[type=number], select { background: var(--face); border: 1px solid var(--muted); border-radius: 4px; padding: .4rem .55rem; min-width: 0; max-width: 100%; }
+input[type=text], input[type=password], input[type=search], input[type=number], select { background: var(--face); border: 1px solid var(--muted); border-radius: 4px; padding: .4rem .55rem; min-width: 0; max-width: 100%; }
 input[type=number] { width: 6.5rem; font-variant-numeric: tabular-nums; }
 input[type=text], input[type=password] { width: 18rem; }
-.switch { appearance: none; -webkit-appearance: none; width: 2.6rem; height: 1.45rem; border-radius: 1rem; background: var(--rule); position: relative; cursor: pointer; margin: 0; flex: none; transition: background .15s; }
+.switch { appearance: none; -webkit-appearance: none; width: 2.6rem; height: 1.45rem; border-radius: 1rem; background: var(--muted); position: relative; cursor: pointer; margin: 0; flex: none; transition: background .15s; }
 .switch::after { content: ""; position: absolute; left: .18rem; top: .18rem; width: 1.09rem; height: 1.09rem; border-radius: 50%; background: var(--face); transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
 .switch:checked { background: var(--lime-ink); }
 .switch:checked::after { transform: translateX(1.15rem); }
 
-/* A room's details */
-.more { grid-column: 2; padding: 0 1rem 1.1rem 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.1rem 2rem; }
+/* An output's details */
+.more { grid-column: 2; padding: .5rem 1rem 1.1rem 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.1rem 2rem; }
 .more h3 { font: 600 .9375rem/1.3 var(--sans); margin: 0 0 .2rem; }
-.more p { margin: 0 0 .5rem; color: var(--muted); font-size: .875rem; max-width: 30rem; }
-.more p.from { margin: .15rem 0 0; }
+.more p { margin: 0 0 .4rem; color: var(--muted); font-size: .875rem; max-width: 30rem; }
 .more .line { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .more .line output { font-variant-numeric: tabular-nums; font-size: .875rem; min-width: 4.2em; }
+.more .wide { grid-column: 1 / -1; }
+.more details .line { margin-top: .4rem; }
+.more details p { margin-top: .4rem; }
 .more .foot { grid-column: 1 / -1; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--rule); padding-top: .8rem; }
-.more .foot small { color: var(--muted); margin-left: auto; }
+.more .foot small { color: var(--muted); margin-left: auto; overflow-wrap: anywhere; }
 
-.empty { padding: 2.2rem 1.25rem 2.4rem var(--rail); }
+.empty { padding: 2rem 1.25rem 2.2rem; }
 .empty h2 { margin-bottom: .3rem; }
 .empty p { color: var(--muted); margin: 0 0 .9rem; max-width: 34rem; }
-.sending { color: var(--muted); font-size: .875rem; margin: .8rem 0 0; display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+
+/* Which outputs there are to be */
+dialog.sheet[open] { display: flex; flex-direction: column; max-height: min(44rem, calc(100vh - 3rem)); width: min(40rem, calc(100vw - 2rem)); }
+dialog.sheet .body { border-top: 0; overflow: auto; padding-bottom: .5rem; }
+dialog.sheet .foot { border-top: 1px solid var(--rule); padding: .8rem 1.5rem; }
+dialog.sheet input[type=search] { width: 100%; margin: 0 0 .6rem; }
+.offers { margin: 0 0 1.1rem; }
+.offers > h3, .offers > summary { font: 600 .9375rem/1.4 var(--sans); margin: 0; padding: .3rem 0; border-bottom: 1px solid var(--rule); }
+.offers h3 span, .offers summary span { font-weight: 400; color: var(--muted); margin-left: .4rem; }
+.offers > p { color: var(--muted); font-size: .875rem; margin: .5rem 0 0; }
+.offer { display: flex; align-items: center; gap: .9rem; padding: .5rem 0; border-bottom: 1px solid var(--rule); cursor: pointer; }
+.offer > span { min-width: 0; }
+.offer b { font: 500 1.0625rem/1.3 var(--serif); overflow-wrap: anywhere; }
+.offer small { display: block; color: var(--muted); font-size: .8125rem; }
 
 /* Settings */
 .group { border-top: 1px solid var(--rule); padding: 1.4rem 0 .6rem; display: grid; grid-template-columns: 13rem 1fr; gap: .5rem 2rem; }
@@ -190,6 +240,12 @@ input[type=text], input[type=password] { width: 18rem; }
 .savebar .btn { border-color: var(--face); background: none; color: var(--face); }
 .savebar .btn.go { background: var(--lime); border-color: var(--lime); color: #1d2321; }
 
+/* What few people need */
+.advanced { border-top: 1px solid var(--rule); margin-top: .6rem; }
+.advanced > summary { padding: 1.1rem 0; font: 500 1.25rem/1.3 var(--serif); }
+.advanced > summary small { font: .875rem/1.4 var(--sans); color: var(--muted); margin-left: .6rem; }
+.standing { font-size: .875rem; margin: 0 0 1rem; }
+
 /* Help */
 .checks { list-style: none; margin: 1rem 0; padding: 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--face); }
 .checks li { padding: .7rem 1rem .7rem 2.6rem; border-bottom: 1px solid var(--rule); position: relative; }
@@ -198,6 +254,14 @@ input[type=text], input[type=password] { width: 18rem; }
 .checks li.warning::before { background: var(--amber); }
 .checks li.problem::before { background: var(--red); }
 .checks .fix { color: var(--muted); font-size: .875rem; margin: .2rem 0 0; overflow-wrap: anywhere; }
+.checks li b { font-weight: 600; margin-right: .4rem; }
+#checks details { margin: 0 0 1rem; }
+#checks summary { color: var(--muted); }
+.asks { border-top: 1px solid var(--rule); margin-top: .6rem; }
+.asks details { border-bottom: 1px solid var(--rule); }
+.asks summary { padding: .6rem 0; font-weight: 600; }
+.asks p { margin: 0 0 .7rem; color: var(--muted); max-width: 40rem; }
+.asks .btn { margin-bottom: .9rem; }
 pre.log { background: var(--face); border: 1px solid var(--rule); border-radius: 8px; padding: .8rem 1rem; font: .8125rem/1.5 ui-monospace, "DejaVu Sans Mono", monospace; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: .8rem 0 0; }
 .facts { color: var(--muted); font-size: .875rem; margin: 1.5rem 0 0; }
 .facts div { margin-bottom: .2rem; }
@@ -228,18 +292,30 @@ dialog select { width: 100%; }
 dialog .foot { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
 
 .toast { position: fixed; left: 50%; bottom: 4.6rem; transform: translateX(-50%); background: var(--ink); color: var(--face); padding: .6rem 1rem; border-radius: 6px; max-width: min(36rem, calc(100vw - 2rem)); z-index: 10; box-shadow: 0 .5rem 1.5rem rgba(0,0,0,.3); }
-.toast.bad { background: var(--red); color: #fff; }
-.offline { background: var(--red-wash); border-left: 4px solid var(--red); padding: .75rem 1rem; border-radius: 0 6px 6px 0; margin-top: 1rem; }
+.toast.bad { background: var(--red); color: var(--face); }
+.toast p { margin: 0; }
+.toast details.tech > summary, .toast details.tech > summary:hover { color: inherit; }
+.toast code { overflow-wrap: anywhere; }
+.offline { background: var(--red-wash); border-left: 4px solid var(--red); padding: .75rem 1rem; border-radius: 0 6px 6px 0; margin: 0 0 .9rem; }
 
 @media (max-width: 46rem) {
-  :root { --rail: 2.9rem; --trunk: .8rem; }
+  #now { position: static; }
+  .now { grid-template-columns: 3rem minmax(0, 1fr); padding-right: 1rem; }
+  .now > :nth-child(n+3) { grid-column: 2; justify-self: start; }
+  .now .fader { width: 100%; }
+  .stages { grid-template-columns: 1fr; }
   h1 { font-size: 1.5625rem; }
-  .strip { grid-template-columns: 1fr; gap: .55rem; }
+  .strip { grid-template-columns: minmax(0, 1fr); }
+  .strip .fader { width: auto; }
   .acts { justify-content: flex-start; }
+  .acts .btn.pick { min-width: 0; }
+  .btn.here { padding-left: 0; }
   .more { grid-template-columns: 1fr; }
   .group { grid-template-columns: 1fr; }
   input[type=text], input[type=password] { width: 100%; }
 }
+@media (max-height: 32rem) { #now { position: static; } }
+@media (min-width: 46rem) and (min-height: 32rem) { html { scroll-padding-bottom: 5rem; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -249,38 +325,44 @@ dialog .foot { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: 
 <div class="wrap">
   <header class="top">
     <div class="brand"><img src="/icon.svg" alt="">Klinke</div>
-    <nav class="tabs" role="tablist" aria-label="Klinke">
-      <button role="tab" id="tab-rooms" aria-controls="page-rooms" aria-selected="true" data-t="tab.rooms"></button>
-      <button role="tab" id="tab-settings" aria-controls="page-settings" aria-selected="false" data-t="tab.settings"></button>
-      <button role="tab" id="tab-help" aria-controls="page-help" aria-selected="false" data-t="tab.help"></button>
+    <nav class="tabs" aria-label="Klinke">
+      <a id="tab-rooms" href="#rooms" data-t="tab.rooms"></a>
+      <a id="tab-settings" href="#settings" data-t="tab.settings"></a>
+      <a id="tab-help" href="#help" data-t="tab.help"></a>
     </nav>
     <button class="lang" id="lang" type="button"></button>
   </header>
 
   <main>
-    <section id="page-rooms" role="tabpanel" aria-labelledby="tab-rooms">
-      <h1 data-t="rooms.title"></h1>
-      <p class="lede" data-t="rooms.lede"></p>
+    <div class="offline" id="offline" role="alert" hidden data-t="offline"></div>
+    <section id="page-rooms" aria-labelledby="now-name">
+      <div id="now"></div>
+      <div id="expert"></div>
       <div id="notices"></div>
+      <div class="listhead">
+        <h2 data-t="list.title"></h2>
+        <button class="btn" id="open-manage" type="button" data-t="manage.open"></button>
+      </div>
       <div class="patch" id="patch"></div>
-      <p class="sending" id="sending"></p>
+      <div class="under" id="under"></div>
     </section>
 
-    <section id="page-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-      <h1 data-t="settings.title"></h1>
+    <section id="page-settings" aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title" data-t="settings.title"></h1>
       <p class="lede" data-t="settings.lede"></p>
       <div id="settings-error"></div>
       <form id="settings" autocomplete="off"></form>
     </section>
 
-    <section id="page-help" role="tabpanel" aria-labelledby="tab-help" hidden>
-      <h1 data-t="help.title"></h1>
+    <section id="page-help" aria-labelledby="help-title" hidden>
+      <h1 id="help-title" data-t="help.title"></h1>
       <p class="lede" data-t="help.lede"></p>
       <div class="buttons">
         <button class="btn go" id="run-checks" type="button" data-t="help.check"></button>
-        <button class="btn" id="rescan" type="button" data-t="help.rescan"></button>
       </div>
-      <ul class="checks" id="checks" hidden></ul>
+      <div id="checks" aria-live="polite"></div>
+      <h2 data-t="help.usual"></h2>
+      <div class="asks" id="asks"></div>
       <h2 data-t="help.log"></h2>
       <p class="lede" data-t="help.logLede"></p>
       <div class="buttons">
@@ -291,11 +373,10 @@ dialog .foot { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: 
       <h2 data-t="help.program"></h2>
       <div class="buttons">
         <button class="btn" id="restart" type="button" data-t="help.restart"></button>
-        <button class="btn" id="quit" type="button" data-t="help.quit"></button>
+        <button class="btn quiet" id="quit" type="button" data-t="help.quit"></button>
       </div>
       <div class="facts" id="facts"></div>
     </section>
-    <div class="offline" id="offline" hidden data-t="offline"></div>
   </main>
 </div>
 
@@ -306,6 +387,8 @@ dialog .foot { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: 
 </div>
 
 <dialog id="calibration" aria-labelledby="cal-title"><div class="body" id="cal-body"></div></dialog>
+<dialog id="manage" class="sheet" aria-labelledby="manage-title"><div id="manage-content" style="display:contents"></div></dialog>
+<div class="unseen" id="announce" role="status" aria-live="polite"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script>
@@ -316,59 +399,70 @@ en: {
   "tab.rooms": "Rooms", "tab.settings": "Settings", "tab.help": "Help",
   "lang.other": "Deutsch",
   "offline": "Klinke does not answer. It may have been stopped. Start it again with “klinke start”; this page reconnects by itself.",
-  "rooms.title": "Where should this PC play?",
-  "rooms.lede": "Each room is a sound output of this PC. Plug the PC into a room here, or pick the room in your desktop’s sound settings. The volume keys then control the speaker.",
-  "source.name": "This PC",
-  "source.sub": "everything that plays through its default output",
-  "local.sub": "on this PC",
-  "local.unknown": "This PC’s own speakers",
-  "act.play": "Play here", "act.back": "Back to this PC", "act.here": "Plays here",
-  "act.details": "Details", "act.less": "Close details", "act.offer": "Offer as output",
-  "act.mute": "Mute", "act.unmute": "Unmute", "act.volume": "Volume of {room}",
-  "says.off": "Not offered as a sound output.",
-  "says.chosen": "Chosen. It starts as soon as something plays.",
-  "says.idle": "Ready.",
-  "says.connecting": "Starting…",
-  "says.blocked": "Told to play, but it is not fetching the sound. See the note above.",
-  "says.playing": "Playing since {time}.",
-  "says.group": "Together with its group: {group}.",
-  "says.released": "Someone chose another source on the speaker. It is left alone until playback here stops and starts again.",
-  "says.calibrating": "Being measured…",
-  "says.error": "Could not start: {error} Trying again shortly.",
-  "says.missing": "Did not answer the last search.",
-  "says.ma.released": "It was stopped in Music Assistant, or plays something else there. It is left alone until playback here stops and starts again.",
-  "says.ma.missing": "Music Assistant does not reach it right now.",
-  "ma.sub": "Players on your server. The sound arrives about a second later there than on your Sonos rooms.",
-  "ma.subAlone": "Players on your server. The sound arrives about a second late there.",
-  "ma.connecting": "Asking your server for its players…", "ma.offline": "No connection to your server.",
-  "ma.none": "Your server has no players yet.",
-  "ma.more": "Show the other players ({count})", "ma.less": "Hide the other players",
+  "now.to": "This PC’s sound goes to", "now.chosen": "Chosen for this PC’s sound", "now.none": "Klinke cannot find a sound output on this PC.", "now.local": "These are this PC’s own speakers.", "now.back": "Back to this PC",
+  "list.title": "Where should the sound go?", "list.local": "On this PC", "local.unknown": "No sound output found",
+  "act.pick": "Send it here", "act.here": "It goes here", "act.chosen": "Chosen", "act.details": "Details",
+  "act.mute": "Mute", "act.unmute": "Unmute", "act.volume": "Volume of {room}", "act.copy": "Copy", "act.copied": "Copied.",
+  "act.about": "{act}: {room}", "act.wholeGroup": "whole group", "act.onlyRoom": "this room only", "act.noVolume": "Volume not available",
+  "is.playing": "Playing since {time}", "is.idle": "Ready", "is.chosen": "Waiting for something to play", "is.connecting": "Starting…",
+  "is.calibrating": "Being measured…", "is.blocked": "Does not fetch the sound", "is.error": "Does not start", "is.released": "Playing something else",
+  "is.missing": "No recent answer", "is.away": "Not reachable", "is.server": "No connection to Music Assistant",
+  "is.behind": "{delay} behind", "is.group": "with {group}", "is.offline": "Klinke does not answer", "is.muted": "muted", "is.zero": "volume at 0",
+  "why.released": "Someone chose another source on the speaker. Klinke leaves it alone until playback on this PC stops and starts again.",
+  "why.released.ma": "It was stopped in Music Assistant, or plays something else there. Klinke leaves it alone until playback on this PC stops and starts again.",
+  "why.away": "Music Assistant cannot reach this player right now. Is it switched on and connected? Until then, send the sound somewhere else.",
+  "why.server": "The players come back by themselves as soon as the server answers.",
+  "why.error": "Klinke tries again shortly. If it keeps failing, the check under Help may know why.", "why.tech": "Technical message",
+  "ma.sub": "arrives about a second late", "ma.connecting": "asking your server for its players…", "ma.offline": "no connection to your server",
   "ma.problem.no-token": "Klinke needs an access token for Music Assistant. The settings say how to get one.",
   "ma.problem.token": "Music Assistant does not accept the access token. Create a new one and enter it in the settings.",
   "ma.problem.rights": "The access token may not do everything Klinke needs in Music Assistant. Create it as a user who may control the players and change their settings.",
   "ma.problem.unreachable": "Music Assistant does not answer at {address}. Klinke keeps trying.",
-  "ma.problem.other": "Music Assistant reports a problem: {error}",
-  "says.behind": "About {delay} behind.",
-  "more.delay": "Delay",
-  "more.delayText": "A Sonos speaker buffers before it plays. Klinke skips part of that buffer once it plays, which cuts the delay. Skip too much and the sound drops out.",
-  "more.skip": "Skip", "more.skipOf": "{ms} ms",
+  "ma.problem.other": "Music Assistant reports a problem.",
+  "ma.settings": "Open the settings", "ma.fine": "Connected; the server has {count} players.",
+  "under.more": "{count} more can be offered.", "under.one": "One more can be offered.", "under.ma": "Klinke can also play on Music Assistant’s players.", "under.maSetup": "Set up Music Assistant",
+  "manage.open": "Choose outputs", "manage.title": "Which outputs should this PC have?",
+  "manage.lede": "What is switched on here appears in the list and in your desktop’s sound settings.",
+  "manage.search": "Search by name or device", "manage.done": "Done", "manage.on": "{count} on", "manage.none": "Nothing by that name.",
+  "manage.sonos": "Sonos rooms", "manage.ma": "Music Assistant", "manage.group": "group of players",
+  "manage.twice": "Already there as Sonos rooms", "manage.twiceText": "These are the same speakers. Used directly as a Sonos room they are about a second quicker.",
+  "manage.away": "Not reachable right now", "manage.awayText": "Music Assistant knows them but cannot reach them; they may be switched off.",
+  "expert.graph": "The last minute: line = data rate, dashed = target, bars = waiting sound (full height = 1 s)",
+  "expert.title": "Expert values", "expert.wait": "No values at the moment.", "expert.none": "Nothing is being sent. The values appear as soon as something plays.",
+  "expert.pc": "On this PC", "expert.way": "On the way", "expert.speaker": "At the speaker", "expert.player": "At the player",
+  "expert.copy": "Copy the values",
+  "expert.fine": "≈ is worked out, not measured: a speaker does not tell how full its buffer is.",
+  "expert.fine.ma": "≈ follows from Music Assistant’s rules; the buffer in the player cannot be read.",
+  "x.format": "Format", "x.rate": "Data rate", "x.nominal": "Target", "x.block": "Capture block", "x.running": "Running for", "x.missing": "Not captured",
+  "x.sent": "Sent", "x.waiting": "Waiting here", "x.most": "Longest queue", "x.stalls": "Stalls", "x.connections": "Connections", "x.connectionsOf": "{open} open, {all} so far",
+  "x.path": "Way", "x.cable": "cable", "x.wifi": "Wi-Fi", "x.from": "From", "x.to": "To",
+  "x.delay": "Delay", "x.reserve": "Buffer left", "x.skipped": "Skipped", "x.skippedOf": "{done} of {wanted} ms", "x.skipFrom": "Set by",
+  "x.trim.room": "the room’s value", "x.trim.default": "built-in value", "x.trim.fixed": "the settings", "x.trim.off": "mode “stable”", "x.trim.unsupported": "not possible",
+  "x.fallback": "Instead of WAV", "x.yes": "yes", "x.dropped": "Thrown away", "x.blocked": "Network stuck for",
+  "x.trip": "Round trip", "x.starts": "Asked for sound", "x.times": "{count}×", "x.state": "Input",
+  "x.state.connecting": "connecting", "x.state.unapproved": "not approved yet", "x.state.ready": "ready", "x.state.streaming": "taking the sound",
+  "more.volume": "Volume", "more.volumeGroup": "This changes the whole Sonos group: {group}.",
+  "more.delay": "Delay", "more.delayNow": "About {delay} behind this PC.",
+  "more.measureText": "Klinke can find out how much of the speaker’s buffer it may skip, so that the sound arrives sooner.",
+  "more.byHand": "Set it by hand", "more.byHandText": "How much of the speaker’s buffer to skip. More makes the sound arrive sooner; too much and it drops out.",
+  "more.skip": "Skip buffer", "more.skipOf": "{ms} ms",
   "more.from.room": "This room’s own value.", "more.from.default": "The built-in value.", "more.from.unmeasured": "Not measured yet, so nothing is skipped.", "more.from.soon": "Not measured yet, so nothing is skipped. Klinke measures the room by itself, without a sound, after its next use.", "more.from.fixed": "Fixed for all rooms in the settings.", "more.from.off": "Skipping is off: the delay mode is “stable”.", "more.from.unsupported": "MP3 cannot be shortened.",
   "more.margin": "The “balanced” delay mode takes {margin} ms off that: {ms} ms are skipped.",
   "more.useDefault": "Use the built-in value", "more.forget": "Forget this value", "more.measure": "Measure this room",
   "more.loud": "Loudest",
-  "more.loudText": "The Sonos volume that 100 % on this PC stands for. Lower it so a slip on the volume keys cannot get loud.",
+  "more.loudText": "The Sonos volume that 100 % on this PC stands for, so a slip on the volume keys cannot get loud.",
   "more.loudUseAll": "Use the general setting",
-  "more.test": "Play a test sound", "more.remove": "Stop offering as output",
-  "more.tech": "Output {sink}, speaker at {address}",
+  "more.test": "Play a test sound", "more.remove": "Stop offering this output",
+  "more.tech": "{address} · {sink}",
   "more.ma.delayText": "Music Assistant buffers about a second, so that all its players stay together. Klinke cannot shorten that. For video, a Sonos room is the better choice.",
-  "more.ma.tech": "Output {sink}, player {id}",
+  "more.ma.room": "This is the same speaker as the Sonos room {room}. Used directly it is about a second quicker.",
   "test.sent": "Three notes are on their way to {room}. They arrive in about {seconds} seconds.",
   "empty.starting.h": "Starting…", "empty.starting.p": "Klinke is getting ready.",
   "empty.searching.h": "Looking for your Sonos speakers", "empty.searching.p": "None has answered yet. This PC has to be on the same network as the speakers; guest networks and VPNs get in the way. Klinke keeps looking.",
   "empty.sound.h": "Waiting for the sound server", "empty.sound.p": "PipeWire or PulseAudio is not running. The rooms come back as soon as it does.",
+  "empty.none.h": "No output is switched on", "empty.none.p": "Choose which rooms and players this PC should be able to play on.",
   "empty.again": "Search again",
-  "sending": "Sending {encoding} on port {port}.",
-  "notice.firewall": "{room} was told to play but is not fetching the sound. A firewall on this PC is the usual reason. Allow the speakers in:",
+  "notice.firewall": "{room} does not fetch the sound. A firewall on this PC is the usual reason. This command, in a terminal, lets the speakers in:",
   "notice.firewallUnknown": "{room} was told to play but is not fetching the sound. If a firewall is active on this PC, it has to allow incoming TCP on port {port}. Also check that the PC and the speaker are on the same network.",
   "notice.trim-lowered": "The speaker in {room} stopped right after the start, so Klinke now skips less of its buffer there. The sound arrives a little later; the room keeps the new value.",
   "notice.pc-dropouts": "The speaker in {room} stopped because this PC was too busy to deliver the sound in time. Klinke started it again and left the delay as it is. If it happens often, close whatever keeps the PC busy.",
@@ -378,12 +472,14 @@ en: {
   "settings.lede": "Changes apply at once when you save; a room that is playing restarts with them.",
   "settings.unsaved": "You have unsaved changes.", "settings.save": "Save changes", "settings.discard": "Discard", "settings.saved": "Saved. The changes are in effect.",
   "settings.moved": "Saved. The control panel moves to its new address…", "settings.panelOff": "Saved. The control panel is now off; turn it on again with “klinke config set panel.enabled true”.",
+  "g.advanced": "Advanced", "g.advanced.p": "Format, names, ports and fine points",
   "g.sound": "Sound", "g.sound.p": "What is sent to the speakers.",
   "g.delay": "Delay", "g.delay.p": "How far the speakers are behind the PC.",
   "g.volume": "Volume", "g.volume.p": "How the PC’s volume and the speaker’s relate.",
   "g.outputs": "Outputs", "g.outputs.p": "How the rooms appear on this PC.",
   "g.music": "Music Assistant", "g.music.p": "Offers the players of a Music Assistant server as outputs too, for example your voice assistants.",
   "g.network": "Network", "g.network.p": "Where the speakers fetch the sound from.",
+  "g.buffer": "Buffer", "g.buffer.p": "How the speaker’s buffer is skipped.",
   "g.program": "Program", "g.program.p": "How Klinke itself runs.",
   "g.stream": "One-off streams", "g.stream.p": "Defaults for “klinke stream” in a terminal.",
   "f.encoding.format": "Format",
@@ -403,16 +499,16 @@ en: {
   "f.latency.capture_block_ms": "Capture block", "h.latency.capture_block_ms": "Sound is picked up in pieces of this length. Smaller pieces shorten the delay a little and use more processor time.",
   "f.latency.silence_wait_seconds": "Wait for silence", "h.latency.silence_wait_seconds": "The skip prefers a quiet moment, where nobody hears it. After this long it cuts into the sound, with a short fade.",
   "f.volume.sync": "The PC’s volume controls the speaker", "h.volume.sync": "The output’s slider, the volume keys and mute act on the Sonos; changes made in the Sonos app show on the slider.",
-  "f.volume.max": "Loudest", "h.volume.max": "The Sonos volume that 100 % on this PC stands for. Each room can have its own value under Rooms.",
-  "f.outputs.name": "Name of the outputs", "h.outputs.name": "How a room is called in the sound settings. {room} stands for the room’s name.",
+  "f.volume.max": "Loudest", "h.volume.max": "The Sonos volume that 100 % on this PC stands for. Each room can have its own value in its details.",
+  "f.outputs.name": "Name of a Sonos room", "h.outputs.name": "How a room is called in the sound settings. {room} stands for the room’s name.",
   "f.outputs.title": "Shown in the Sonos app", "h.outputs.title": "{host} stands for this PC’s name.",
   "f.outputs.idle_seconds": "Release a speaker after", "h.outputs.idle_seconds": "How long an output has to be quiet before its speaker is stopped.",
   "f.outputs.rescan_minutes": "Look for new rooms every", "h.outputs.rescan_minutes": "0 looks only when Klinke starts.",
   "f.music_assistant.address": "Address of the server", "h.music_assistant.address": "As in the browser, for example http://192.168.1.10:8095. Leave it empty if you do not use Music Assistant; the token is forgotten then.",
   "f.music_assistant.token": "Access token", "h.music_assistant.token": "In Music Assistant, open Settings, Profile, Security and create a token under “Long-lived access tokens”. It takes an administrator’s account and Music Assistant 2.11 or newer.", "token.kept": "saved",
-  "f.music_assistant.name": "Name of the outputs", "h.music_assistant.name": "How a player is called in the sound settings. {room} stands for the player’s name.",
-  "f.music_assistant.sendspin_port": "Port for the sound", "h.music_assistant.sendspin_port": "Where Music Assistant takes the sound (Sendspin). 8927 unless you changed it there.",
-  "f.network.port": "Port", "h.network.port": "The speakers fetch the sound from this TCP port. A firewall has to let them in.",
+  "f.music_assistant.name": "Name of a Music Assistant player", "h.music_assistant.name": "How a player is called in the sound settings. {room} stands for the player’s name.",
+  "f.music_assistant.sendspin_port": "Port of Music Assistant", "h.music_assistant.sendspin_port": "Where Music Assistant takes the sound (Sendspin). 8927 unless you changed it there.",
+  "f.network.port": "Port for the speakers", "h.network.port": "The speakers fetch the sound from this TCP port. A firewall has to let them in.",
   "f.network.address": "Address", "h.network.address": "Leave it on automatic unless this PC has several network connections and the wrong one is used.",
   "o.auto": "Automatic",
   "f.autostart": "Start when I log in", "h.autostart": "Runs Klinke in the background as a systemd user service.", "h.autostart.app": "Klinke then runs in the background; your desktop may ask you to allow that.", "h.autostart.na": "Not available here: this system has no systemd user services.",
@@ -422,10 +518,18 @@ en: {
   "f.stream.room": "Room", "o.none": "None; ask with --room",
   "f.stream.source": "What to capture", "o.virtual": "Everything, redirected away from this PC’s speakers", "o.default": "Everything, and keep it playing on this PC", "o.output": "Output: {name}", "o.input": "Input: {name}",
   "help.title": "Help",
-  "help.lede": "If a room stays silent, check here first. Every finding comes with what to do about it.",
-  "help.check": "Check everything", "help.checking": "Checking… this takes a few seconds.", "help.rescan": "Search for rooms again", "help.rescanned": "Searching. New rooms appear under Rooms in a few seconds.",
+  "help.lede": "Something does not work? The check looks at everything between this PC and the speakers, and says what to do about each finding.",
+  "help.check": "Check everything", "help.checking": "Checking… this takes a few seconds.", "help.rescan": "Search again", "help.rescanned": "Searching. New rooms appear in a few seconds.",
+  "help.allFine": "Nothing wrong was found.", "help.fine": "In order ({count})", "level.problem": "Problem", "level.warning": "Note",
+  "help.usual": "The usual questions",
+  "ask.silent": "A room stays silent", "ask.silent.p": "Check that “It goes here” is next to that room, and that neither the room nor the program that plays is muted. If Klinke says “Does not fetch the sound”, a firewall on this PC is the usual reason: the check above shows the command that lets the speakers in.",
+  "ask.missing": "A room is missing", "ask.missing.p": "It may only be switched off under “Choose outputs”. Otherwise this PC has to be on the same network as the speaker; guest networks and VPNs get in the way.",
+  "ask.late": "The sound is late", "ask.late.p": "Speakers buffer before they play. With WAV and a measured Sonos room it is about 0.2 s; open the room’s details to measure it. Players of Music Assistant are always about a second behind.",
+  "ask.drops": "The sound drops out", "ask.drops.p": "Choose the delay mode “Balanced” in the settings; on a weak Wi-Fi, AAC under “Advanced” helps as well. The expert values on the Rooms page show whether sound is waiting in this PC (the network is too slow) or was not captured (the PC is too busy).",
+  "ask.how": "How do I use it?", "ask.how.p": "Every output that is switched on here is a sound output of this PC. Pick one here, in the tray or in your desktop’s sound settings. The volume keys then control the speaker.",
+  "ask.how.go": "To the outputs", "ask.settings.go": "To the settings",
   "help.log": "What Klinke has been doing", "help.logLede": "The latest messages, newest last. Useful when you ask someone for help.",
-  "help.loadLog": "Show the messages", "help.copyLog": "Copy", "help.copied": "Copied.",
+  "help.loadLog": "Show the messages", "help.copyLog": "Copy",
   "help.program": "The program", "help.restart": "Restart Klinke", "help.quit": "Quit Klinke",
   "help.restarting": "Restarting…", "help.quitting": "Klinke has been told to quit.",
   "help.quitConfirm": "Quit Klinke? The rooms disappear from your sound settings until it is started again.",
@@ -445,72 +549,83 @@ en: {
   "cal.step3": "The result is saved for this room and {format}.",
   "cal.mic": "Microphone", "cal.start": "Start measuring", "cal.cancel": "Cancel", "cal.close": "Close", "cal.again": "Measure again",
   "cal.noMic": "AAC can only be measured with a microphone, and none was found on this PC. WAV can be measured without one.",
-  "cal.mp3": "MP3 cannot be shortened, so there is nothing to measure. Choose WAV or AAC in the settings first.",
+  "cal.mp3": "MP3 cannot be shortened, so there is nothing to measure. Choose WAV or AAC first, in the settings under “Advanced”.",
   "cal.running": "Measuring with {mic}…", "cal.first": "Playing the first beeps…",
   "cal.col.skip": "Skipped", "cal.col.delay": "Delay", "cal.col.result": "Result",
   "cal.clean": "clean", "cal.dropped": "{matched} of {expected} beeps", "cal.silent": "nothing heard",
   "cal.done": "{room} can skip {saved} ms.", "cal.doneText": "That puts it about {delay} ms behind the PC, down from {untrimmed} ms.",
   "cal.doneMargin": "It was clean up to {clean} ms; the saved value keeps a safety margin.", "cal.doneAll": "Every step that was tried came through clean.",
   "cal.failed": "The measurement did not work.", "cal.cancelled": "Cancelled. Nothing was changed.",
-  "err.generic": "That did not work: {error}",
+  "err.generic": "That did not work.", "err.file": "The settings file has a mistake, so the defaults apply.", "err.field": "Please check this value.",
 },
 de: {
   "tab.rooms": "Räume", "tab.settings": "Einstellungen", "tab.help": "Hilfe",
   "lang.other": "English",
   "offline": "Klinke antwortet nicht. Vielleicht wurde es beendet. Starte es mit „klinke start“; diese Seite verbindet sich von selbst wieder.",
-  "rooms.title": "Wo soll dieser PC spielen?",
-  "rooms.lede": "Jeder Raum ist eine Tonausgabe dieses PCs. Stecke den PC hier in einen Raum um oder wähle den Raum in den Toneinstellungen deines Desktops. Die Lautstärketasten regeln dann den Lautsprecher.",
-  "source.name": "Dieser PC",
-  "source.sub": "alles, was über seine Standardausgabe läuft",
-  "local.sub": "an diesem PC",
-  "local.unknown": "Die eigenen Lautsprecher des PCs",
-  "act.play": "Hier abspielen", "act.back": "Zurück zum PC", "act.here": "Spielt hier",
-  "act.details": "Details", "act.less": "Details schließen", "act.offer": "Als Ausgabe anbieten",
-  "act.mute": "Stumm", "act.unmute": "Ton an", "act.volume": "Lautstärke von {room}",
-  "says.off": "Wird nicht als Tonausgabe angeboten.",
-  "says.chosen": "Ausgewählt. Startet, sobald etwas abgespielt wird.",
-  "says.idle": "Bereit.",
-  "says.connecting": "Startet …",
-  "says.blocked": "Soll spielen, holt den Ton aber nicht ab. Siehe Hinweis oben.",
-  "says.playing": "Spielt seit {time}.",
-  "says.group": "Zusammen mit seiner Gruppe: {group}.",
-  "says.released": "Am Lautsprecher wurde eine andere Quelle gewählt. Er bleibt in Ruhe, bis die Wiedergabe hier endet und neu beginnt.",
-  "says.calibrating": "Wird gerade vermessen …",
-  "says.error": "Start fehlgeschlagen: {error} Neuer Versuch in Kürze.",
-  "says.missing": "Hat bei der letzten Suche nicht geantwortet.",
-  "says.ma.released": "In Music Assistant wurde gestoppt oder etwas anderes gestartet. Der Player bleibt in Ruhe, bis die Wiedergabe hier endet und neu beginnt.",
-  "says.ma.missing": "Music Assistant erreicht ihn gerade nicht.",
-  "ma.sub": "Player auf deinem Server. Der Ton kommt dort etwa eine Sekunde später an als in deinen Sonos-Räumen.",
-  "ma.subAlone": "Player auf deinem Server. Der Ton kommt dort etwa eine Sekunde später an.",
-  "ma.connecting": "Frage deinen Server nach seinen Playern …", "ma.offline": "Keine Verbindung zu deinem Server.",
-  "ma.none": "Dein Server hat noch keine Player.",
-  "ma.more": "Weitere Player anzeigen ({count})", "ma.less": "Weitere Player ausblenden",
+  "now.to": "Der Ton dieses PCs geht an", "now.chosen": "Für den Ton dieses PCs ausgewählt", "now.none": "Klinke findet auf diesem PC keine Tonausgabe.", "now.local": "Das sind die eigenen Lautsprecher dieses PCs.", "now.back": "Zurück zum PC",
+  "list.title": "Wohin soll der Ton?", "list.local": "An diesem PC", "local.unknown": "Keine Tonausgabe gefunden",
+  "act.pick": "Ton hierhin", "act.here": "Ton geht hierhin", "act.chosen": "Ausgewählt", "act.details": "Details",
+  "act.mute": "Stummschalten", "act.unmute": "Ton einschalten", "act.volume": "Lautstärke von {room}", "act.copy": "Kopieren", "act.copied": "Kopiert.",
+  "act.about": "{act}: {room}", "act.wholeGroup": "ganze Gruppe", "act.onlyRoom": "nur dieser Raum", "act.noVolume": "Lautstärke nicht verfügbar",
+  "is.playing": "Spielt seit {time}", "is.idle": "Bereit", "is.chosen": "Wartet, bis etwas abgespielt wird", "is.connecting": "Startet …",
+  "is.calibrating": "Wird gerade vermessen …", "is.blocked": "Holt den Ton nicht ab", "is.error": "Startet nicht", "is.released": "Spielt gerade etwas anderes",
+  "is.missing": "Hat zuletzt nicht geantwortet", "is.away": "Nicht erreichbar", "is.server": "Keine Verbindung zu Music Assistant",
+  "is.behind": "{delay} Verzögerung", "is.group": "mit {group}", "is.offline": "Klinke antwortet nicht", "is.muted": "stummgeschaltet", "is.zero": "Lautstärke auf 0",
+  "why.released": "Am Lautsprecher wurde eine andere Quelle gewählt. Klinke lässt ihn in Ruhe, bis die Wiedergabe an diesem PC endet und neu beginnt.",
+  "why.released.ma": "In Music Assistant wurde gestoppt oder etwas anderes gestartet. Klinke lässt den Player in Ruhe, bis die Wiedergabe an diesem PC endet und neu beginnt.",
+  "why.away": "Music Assistant erreicht diesen Player gerade nicht. Ist er eingeschaltet und verbunden? Schick den Ton solange woandershin.",
+  "why.server": "Die Player sind von selbst wieder da, sobald der Server antwortet.",
+  "why.error": "Klinke versucht es gleich noch einmal. Klappt es weiterhin nicht, findet die Prüfung unter Hilfe vielleicht den Grund.", "why.tech": "Technische Meldung",
+  "ma.sub": "kommt etwa eine Sekunde später an", "ma.connecting": "frage deinen Server nach seinen Playern …", "ma.offline": "keine Verbindung zu deinem Server",
   "ma.problem.no-token": "Klinke braucht einen Zugangstoken für Music Assistant. Wie du ihn bekommst, steht in den Einstellungen.",
   "ma.problem.token": "Music Assistant nimmt den Zugangstoken nicht an. Erstelle einen neuen und trage ihn in den Einstellungen ein.",
   "ma.problem.rights": "Der Zugangstoken darf in Music Assistant nicht alles, was Klinke braucht. Erstelle ihn als Benutzer, der die Player steuern und ihre Einstellungen ändern darf.",
   "ma.problem.unreachable": "Music Assistant antwortet nicht unter {address}. Klinke versucht es weiter.",
-  "ma.problem.other": "Music Assistant meldet ein Problem: {error}",
-  "says.behind": "Etwa {delay} Verzögerung.",
-  "more.delay": "Verzögerung",
-  "more.delayText": "Ein Sonos-Lautsprecher puffert, bevor er spielt. Klinke überspringt einen Teil dieses Puffers, sobald er spielt; das verkürzt die Verzögerung. Zu viel übersprungen, und der Ton setzt aus.",
-  "more.skip": "Überspringen", "more.skipOf": "{ms} ms",
+  "ma.problem.other": "Music Assistant meldet ein Problem.",
+  "ma.settings": "Einstellungen öffnen", "ma.fine": "Verbunden; der Server hat {count} Player.",
+  "under.more": "{count} weitere lassen sich anbieten.", "under.one": "Eine weitere lässt sich anbieten.", "under.ma": "Klinke kann auch auf den Playern von Music Assistant spielen.", "under.maSetup": "Music Assistant einrichten",
+  "manage.open": "Ausgaben auswählen", "manage.title": "Welche Ausgaben soll dieser PC haben?",
+  "manage.lede": "Was hier eingeschaltet ist, steht in der Liste und in den Toneinstellungen deines Desktops.",
+  "manage.search": "Nach Name oder Gerät suchen", "manage.done": "Fertig", "manage.on": "{count} an", "manage.none": "Nichts mit diesem Namen.",
+  "manage.sonos": "Sonos-Räume", "manage.ma": "Music Assistant", "manage.group": "Player-Gruppe",
+  "manage.twice": "Schon als Sonos-Raum da", "manage.twiceText": "Das sind dieselben Lautsprecher. Direkt als Sonos-Raum benutzt, sind sie etwa eine Sekunde schneller.",
+  "manage.away": "Gerade nicht erreichbar", "manage.awayText": "Music Assistant kennt sie, erreicht sie aber nicht; vielleicht sind sie ausgeschaltet.",
+  "expert.graph": "Letzte Minute: Linie = Datenrate, gestrichelt = Sollwert, Balken = wartender Ton (volle Höhe = 1 s)",
+  "expert.title": "Expertenwerte", "expert.wait": "Zurzeit keine Werte.", "expert.none": "Gerade wird nichts gesendet. Die Werte erscheinen, sobald etwas spielt.",
+  "expert.pc": "An diesem PC", "expert.way": "Unterwegs", "expert.speaker": "Am Lautsprecher", "expert.player": "Am Player",
+  "expert.copy": "Werte kopieren",
+  "expert.fine": "≈ ist berechnet, nicht gemessen: Wie voll sein Puffer ist, verrät ein Lautsprecher nicht.",
+  "expert.fine.ma": "≈ folgt aus den Regeln von Music Assistant; der Puffer im Player lässt sich nicht auslesen.",
+  "x.format": "Format", "x.rate": "Datenrate", "x.nominal": "Sollwert", "x.block": "Aufnahmeblock", "x.running": "Läuft seit", "x.missing": "Nicht aufgenommen",
+  "x.sent": "Gesendet", "x.waiting": "Wartet hier", "x.most": "Höchstens gewartet", "x.stalls": "Stockungen", "x.connections": "Verbindungen", "x.connectionsOf": "{open} offen, {all} bisher",
+  "x.path": "Weg", "x.cable": "Kabel", "x.wifi": "WLAN", "x.from": "Von", "x.to": "An",
+  "x.delay": "Verzögerung", "x.reserve": "Restpuffer", "x.skipped": "Übersprungen", "x.skippedOf": "{done} von {wanted} ms", "x.skipFrom": "Vorgabe",
+  "x.trim.room": "Wert des Raums", "x.trim.default": "eingebaut", "x.trim.fixed": "Einstellungen", "x.trim.off": "Modus „Am stabilsten“", "x.trim.unsupported": "nicht möglich",
+  "x.fallback": "Ersatz für WAV", "x.yes": "ja", "x.dropped": "Verworfen", "x.blocked": "Netz steht seit",
+  "x.trip": "Hin und zurück", "x.starts": "Ton angefordert", "x.times": "{count}×", "x.state": "Eingang",
+  "x.state.connecting": "verbindet", "x.state.unapproved": "noch nicht freigegeben", "x.state.ready": "bereit", "x.state.streaming": "nimmt Ton an",
+  "more.volume": "Lautstärke", "more.volumeGroup": "Regelt die ganze Sonos-Gruppe: {group}.",
+  "more.delay": "Verzögerung", "more.delayNow": "Etwa {delay} hinter diesem PC.",
+  "more.measureText": "Klinke kann messen, wie viel vom Puffer des Lautsprechers es überspringen darf, damit der Ton früher ankommt.",
+  "more.byHand": "Von Hand einstellen", "more.byHandText": "So viel vom Puffer des Lautsprechers wird übersprungen. Mehr lässt den Ton früher ankommen; bei zu viel setzt er aus.",
+  "more.skip": "Puffer überspringen", "more.skipOf": "{ms} ms",
   "more.from.room": "Eigener Wert dieses Raums.", "more.from.default": "Der eingebaute Wert.", "more.from.unmeasured": "Noch nicht vermessen, deshalb wird nichts übersprungen.", "more.from.soon": "Noch nicht vermessen, deshalb wird nichts übersprungen. Klinke vermisst den Raum nach der nächsten Benutzung von selbst, ohne einen Ton.", "more.from.fixed": "In den Einstellungen für alle Räume fest vorgegeben.", "more.from.off": "Überspringen ist aus: Der Modus ist „Am stabilsten“.", "more.from.unsupported": "MP3 lässt sich nicht verkürzen.",
   "more.margin": "Der Modus „Ausgewogen“ zieht davon {margin} ms ab: Übersprungen werden {ms} ms.",
   "more.useDefault": "Eingebauten Wert verwenden", "more.forget": "Wert verwerfen", "more.measure": "Raum vermessen",
   "more.loud": "Höchste Lautstärke",
-  "more.loudText": "Die Sonos-Lautstärke, für die 100 % an diesem PC stehen. Niedriger stellen, damit ein Ausrutscher auf den Lautstärketasten nicht laut wird.",
+  "more.loudText": "Die Sonos-Lautstärke, für die 100 % an diesem PC stehen. So wird ein Ausrutscher auf den Lautstärketasten nicht laut.",
   "more.loudUseAll": "Allgemeine Einstellung verwenden",
-  "more.test": "Testton abspielen", "more.remove": "Nicht mehr als Ausgabe anbieten",
-  "more.tech": "Ausgabe {sink}, Lautsprecher unter {address}",
+  "more.test": "Testton abspielen", "more.remove": "Nicht mehr anbieten",
+  "more.tech": "{address} · {sink}",
   "more.ma.delayText": "Music Assistant puffert etwa eine Sekunde, damit alle seine Player gleichzeitig spielen. Klinke kann das nicht verkürzen. Für Videos ist ein Sonos-Raum die bessere Wahl.",
-  "more.ma.tech": "Ausgabe {sink}, Player {id}",
+  "more.ma.room": "Das ist derselbe Lautsprecher wie der Sonos-Raum {room}. Direkt benutzt ist er etwa eine Sekunde schneller.",
   "test.sent": "Drei Töne sind unterwegs nach {room}. Sie kommen in etwa {seconds} Sekunden an.",
   "empty.starting.h": "Startet …", "empty.starting.p": "Klinke macht sich bereit.",
   "empty.searching.h": "Suche nach deinen Sonos-Lautsprechern", "empty.searching.p": "Noch hat keiner geantwortet. Dieser PC muss im selben Netzwerk sein wie die Lautsprecher; Gastnetze und VPNs stören dabei. Klinke sucht weiter.",
   "empty.sound.h": "Warte auf den Soundserver", "empty.sound.p": "PipeWire oder PulseAudio läuft nicht. Sobald er läuft, sind die Räume wieder da.",
+  "empty.none.h": "Keine Ausgabe eingeschaltet", "empty.none.p": "Wähle aus, auf welchen Räumen und Playern dieser PC spielen kann.",
   "empty.again": "Erneut suchen",
-  "sending": "Gesendet wird {encoding} über Port {port}.",
-  "notice.firewall": "{room} soll spielen, holt den Ton aber nicht ab. Meist liegt das an einer Firewall auf diesem PC. So lässt du die Lautsprecher durch:",
+  "notice.firewall": "{room} holt den Ton nicht ab. Meist liegt das an einer Firewall auf diesem PC. Dieser Befehl im Terminal lässt die Lautsprecher durch:",
   "notice.firewallUnknown": "{room} soll spielen, holt den Ton aber nicht ab. Falls auf diesem PC eine Firewall läuft, muss sie eingehendes TCP auf Port {port} erlauben. Prüfe auch, ob PC und Lautsprecher im selben Netzwerk sind.",
   "notice.trim-lowered": "Der Lautsprecher in {room} hat kurz nach dem Start abgebrochen. Klinke überspringt dort jetzt weniger von seinem Puffer, der Ton kommt etwas später an. Der Raum behält den neuen Wert.",
   "notice.pc-dropouts": "Der Lautsprecher in {room} hat abgebrochen, weil dieser PC zu ausgelastet war, um den Ton rechtzeitig zu liefern. Klinke hat ihn neu gestartet, die Verzögerung bleibt gleich. Passiert das öfter, beende, was den PC so auslastet.",
@@ -520,12 +635,14 @@ de: {
   "settings.lede": "Änderungen gelten sofort nach dem Speichern; ein Raum, der gerade spielt, startet damit neu.",
   "settings.unsaved": "Es gibt ungespeicherte Änderungen.", "settings.save": "Änderungen speichern", "settings.discard": "Verwerfen", "settings.saved": "Gespeichert. Die Änderungen gelten jetzt.",
   "settings.moved": "Gespeichert. Die Bedienoberfläche zieht an ihre neue Adresse um …", "settings.panelOff": "Gespeichert. Die Bedienoberfläche ist jetzt aus; mit „klinke config set panel.enabled true“ schaltest du sie wieder ein.",
+  "g.advanced": "Erweitert", "g.advanced.p": "Format, Namen, Ports und Feinheiten",
   "g.sound": "Ton", "g.sound.p": "Was an die Lautsprecher geschickt wird.",
   "g.delay": "Verzögerung", "g.delay.p": "Wie weit die Lautsprecher dem PC hinterher sind.",
   "g.volume": "Lautstärke", "g.volume.p": "Wie die Lautstärke des PCs und die des Lautsprechers zusammenhängen.",
   "g.outputs": "Ausgaben", "g.outputs.p": "Wie die Räume an diesem PC erscheinen.",
   "g.music": "Music Assistant", "g.music.p": "Bietet auch die Player eines Music-Assistant-Servers als Ausgaben an, zum Beispiel deine Sprachassistenten.",
   "g.network": "Netzwerk", "g.network.p": "Von wo die Lautsprecher den Ton abholen.",
+  "g.buffer": "Puffer", "g.buffer.p": "Wie der Puffer des Lautsprechers übersprungen wird.",
   "g.program": "Programm", "g.program.p": "Wie Klinke selbst läuft.",
   "g.stream": "Einzelne Streams", "g.stream.p": "Vorgaben für „klinke stream“ im Terminal.",
   "f.encoding.format": "Format",
@@ -534,7 +651,7 @@ de: {
   "c.mp3": "MP3", "c.mp3.n": "etwa 7 s Verzögerung", "c.mp3.d": "Nur für Musik; die Verzögerung lässt sich nicht verkürzen.",
   "f.encoding.aac_bitrate": "AAC-Bitrate", "f.encoding.mp3_bitrate": "MP3-Bitrate", "u.kbps": "kbit/s",
   "f.encoding.sample_rate": "Abtastrate", "h.encoding.sample_rate": "48 kHz passt zu Videos und Spielen. 44,1 kHz spart eine Umrechnung, wenn du vor allem Musik hörst.",
-  "f.encoding.fallback": "Auf AAC wechseln, wenn das Netz zu langsam ist", "h.encoding.fallback": "Ein Raum, dessen Netz mit WAV immer wieder hinterherkommt, spielt stattdessen AAC, etwa 0,6 s verzögert, und versucht es nach einer Weile wieder mit WAV.",
+  "f.encoding.fallback": "Auf AAC wechseln, wenn das Netz zu langsam ist", "h.encoding.fallback": "Ein Raum, dessen Netz mit WAV immer wieder nicht hinterherkommt, spielt stattdessen AAC, etwa 0,6 s verzögert, und versucht es nach einer Weile wieder mit WAV.",
   "f.latency.mode": "Verzögerungsmodus",
   "c.low": "Am kürzesten", "c.low.d": "Überspringt so viel vom Puffer des Lautsprechers, wie der Raum laut Messung verträgt.",
   "c.balanced": "Ausgewogen", "c.balanced.d": "Lässt etwas mehr Puffer (100 ms bei WAV, 300 ms bei AAC). Wähle das, wenn der Ton manchmal aussetzt.",
@@ -545,16 +662,16 @@ de: {
   "f.latency.capture_block_ms": "Aufnahmeblock", "h.latency.capture_block_ms": "Der Ton wird in Stücken dieser Länge abgegriffen. Kleinere Stücke verkürzen die Verzögerung etwas und kosten mehr Rechenzeit.",
   "f.latency.silence_wait_seconds": "Auf Stille warten", "h.latency.silence_wait_seconds": "Übersprungen wird am liebsten in einem stillen Moment, wo es niemand hört. Nach dieser Zeit wird in den Ton geschnitten, mit kurzer Blende.",
   "f.volume.sync": "Die Lautstärke des PCs regelt den Lautsprecher", "h.volume.sync": "Regler der Ausgabe, Lautstärketasten und Stummschaltung wirken auf den Sonos; Änderungen in der Sonos-App erscheinen am Regler.",
-  "f.volume.max": "Höchste Lautstärke", "h.volume.max": "Die Sonos-Lautstärke, für die 100 % an diesem PC stehen. Jeder Raum kann unter Räume einen eigenen Wert haben.",
-  "f.outputs.name": "Name der Ausgaben", "h.outputs.name": "So heißt ein Raum in den Toneinstellungen. {room} steht für den Namen des Raums.",
+  "f.volume.max": "Höchste Lautstärke", "h.volume.max": "Die Sonos-Lautstärke, für die 100 % an diesem PC stehen. Jeder Raum kann in seinen Details einen eigenen Wert haben.",
+  "f.outputs.name": "Name eines Sonos-Raums", "h.outputs.name": "So heißt ein Raum in den Toneinstellungen. {room} steht für den Namen des Raums.",
   "f.outputs.title": "Anzeige in der Sonos-App", "h.outputs.title": "{host} steht für den Namen dieses PCs.",
   "f.outputs.idle_seconds": "Lautsprecher freigeben nach", "h.outputs.idle_seconds": "Wie lange eine Ausgabe still sein muss, bevor ihr Lautsprecher gestoppt wird.",
   "f.outputs.rescan_minutes": "Nach neuen Räumen suchen alle", "h.outputs.rescan_minutes": "Bei 0 wird nur beim Start von Klinke gesucht.",
   "f.music_assistant.address": "Adresse des Servers", "h.music_assistant.address": "Wie im Browser, zum Beispiel http://192.168.1.10:8095. Lass sie leer, wenn du Music Assistant nicht benutzt; der Token wird dann vergessen.",
   "f.music_assistant.token": "Zugangstoken", "h.music_assistant.token": "Öffne in Music Assistant Einstellungen, Profil, Sicherheit und erstelle unter „Langlebige Zugangstokens“ einen Token. Nötig sind ein Administrator-Konto und Music Assistant 2.11 oder neuer.", "token.kept": "gespeichert",
-  "f.music_assistant.name": "Name der Ausgaben", "h.music_assistant.name": "So heißt ein Player in den Toneinstellungen. {room} steht für den Namen des Players.",
-  "f.music_assistant.sendspin_port": "Port für den Ton", "h.music_assistant.sendspin_port": "Hier nimmt Music Assistant den Ton an (Sendspin). 8927, wenn du es dort nicht geändert hast.",
-  "f.network.port": "Port", "h.network.port": "Über diesen TCP-Port holen die Lautsprecher den Ton ab. Eine Firewall muss sie durchlassen.",
+  "f.music_assistant.name": "Name eines Players von Music Assistant", "h.music_assistant.name": "So heißt ein Player in den Toneinstellungen. {room} steht für den Namen des Players.",
+  "f.music_assistant.sendspin_port": "Port von Music Assistant", "h.music_assistant.sendspin_port": "Hier nimmt Music Assistant den Ton an (Sendspin). 8927, wenn du es dort nicht geändert hast.",
+  "f.network.port": "Port für die Lautsprecher", "h.network.port": "Über diesen TCP-Port holen die Lautsprecher den Ton ab. Eine Firewall muss sie durchlassen.",
   "f.network.address": "Adresse", "h.network.address": "Lass es auf Automatisch, außer dieser PC hat mehrere Netzwerkverbindungen und es wird die falsche benutzt.",
   "o.auto": "Automatisch",
   "f.autostart": "Beim Anmelden starten", "h.autostart": "Lässt Klinke als systemd-Benutzerdienst im Hintergrund laufen.", "h.autostart.app": "Klinke läuft dann im Hintergrund; vielleicht fragt der Desktop vorher um Erlaubnis.", "h.autostart.na": "Hier nicht möglich: Dieses System hat keine systemd-Benutzerdienste.",
@@ -564,10 +681,18 @@ de: {
   "f.stream.room": "Raum", "o.none": "Keiner; mit --room angeben",
   "f.stream.source": "Was aufgenommen wird", "o.virtual": "Alles, umgeleitet weg von den Lautsprechern des PCs", "o.default": "Alles, und es läuft am PC weiter", "o.output": "Ausgabe: {name}", "o.input": "Eingang: {name}",
   "help.title": "Hilfe",
-  "help.lede": "Bleibt ein Raum stumm, schau zuerst hier nach. Zu jedem Befund steht dabei, was zu tun ist.",
-  "help.check": "Alles prüfen", "help.checking": "Prüfe … das dauert ein paar Sekunden.", "help.rescan": "Erneut nach Räumen suchen", "help.rescanned": "Suche läuft. Neue Räume erscheinen in ein paar Sekunden unter Räume.",
+  "help.lede": "Etwas geht nicht? Die Prüfung sieht sich alles zwischen diesem PC und den Lautsprechern an und sagt zu jedem Befund, was zu tun ist.",
+  "help.check": "Alles prüfen", "help.checking": "Prüfe … das dauert ein paar Sekunden.", "help.rescan": "Erneut suchen", "help.rescanned": "Suche läuft. Neue Räume erscheinen in ein paar Sekunden.",
+  "help.allFine": "Es wurde nichts Auffälliges gefunden.", "help.fine": "In Ordnung ({count})", "level.problem": "Problem", "level.warning": "Hinweis",
+  "help.usual": "Häufige Fragen",
+  "ask.silent": "Ein Raum bleibt stumm", "ask.silent.p": "Prüfe, ob bei diesem Raum „Ton geht hierhin“ steht und ob weder der Raum noch das abspielende Programm stummgeschaltet ist. Steht dort „Holt den Ton nicht ab“, liegt es meist an einer Firewall auf diesem PC: Die Prüfung oben zeigt den Befehl, der die Lautsprecher durchlässt.",
+  "ask.missing": "Ein Raum fehlt", "ask.missing.p": "Vielleicht ist er unter „Ausgaben auswählen“ nur ausgeschaltet. Sonst muss dieser PC im selben Netzwerk sein wie der Lautsprecher; Gastnetze und VPNs stören dabei.",
+  "ask.late": "Der Ton kommt zu spät", "ask.late.p": "Lautsprecher puffern, bevor sie spielen. Mit WAV und einem vermessenen Sonos-Raum sind es etwa 0,2 s; vermessen lässt sich ein Raum in seinen Details. Player von Music Assistant liegen immer etwa eine Sekunde zurück.",
+  "ask.drops": "Der Ton setzt aus", "ask.drops.p": "Wähle in den Einstellungen den Verzögerungsmodus „Ausgewogen“; bei schwachem WLAN hilft auch AAC unter „Erweitert“. Die Expertenwerte auf der Seite Räume zeigen, ob Ton in diesem PC wartet (das Netz ist zu langsam) oder nicht aufgenommen wurde (der PC ist zu ausgelastet).",
+  "ask.how": "Wie benutze ich das?", "ask.how.p": "Jede eingeschaltete Ausgabe ist eine Tonausgabe dieses PCs. Wähle sie hier, im Infobereich oder in den Toneinstellungen deines Desktops. Die Lautstärketasten regeln dann den Lautsprecher.",
+  "ask.how.go": "Zu den Ausgaben", "ask.settings.go": "Zu den Einstellungen",
   "help.log": "Was Klinke zuletzt getan hat", "help.logLede": "Die neuesten Meldungen, die jüngste zuletzt. Hilfreich, wenn du jemanden um Rat fragst.",
-  "help.loadLog": "Meldungen anzeigen", "help.copyLog": "Kopieren", "help.copied": "Kopiert.",
+  "help.loadLog": "Meldungen anzeigen", "help.copyLog": "Kopieren",
   "help.program": "Das Programm", "help.restart": "Klinke neu starten", "help.quit": "Klinke beenden",
   "help.restarting": "Startet neu …", "help.quitting": "Klinke wird beendet.",
   "help.quitConfirm": "Klinke beenden? Die Räume verschwinden aus deinen Toneinstellungen, bis es wieder gestartet wird.",
@@ -620,7 +745,7 @@ de: {
   "cal.step3": "Das Ergebnis wird für diesen Raum und {format} gespeichert.",
   "cal.mic": "Mikrofon", "cal.start": "Messung starten", "cal.cancel": "Abbrechen", "cal.close": "Schließen", "cal.again": "Erneut messen",
   "cal.noMic": "AAC lässt sich nur mit Mikrofon vermessen, und an diesem PC wurde keines gefunden. Bei WAV geht es ohne.",
-  "cal.mp3": "MP3 lässt sich nicht verkürzen, es gibt also nichts zu messen. Wähle zuerst WAV oder AAC in den Einstellungen.",
+  "cal.mp3": "MP3 lässt sich nicht verkürzen, es gibt also nichts zu messen. Wähle zuerst WAV oder AAC, in den Einstellungen unter „Erweitert“.",
   "cal.running": "Messe mit {mic} …", "cal.first": "Die ersten Pieptöne laufen …",
   "cal.col.skip": "Übersprungen", "cal.col.delay": "Verzögerung", "cal.col.result": "Ergebnis",
   "cal.clean": "sauber", "cal.dropped": "{matched} von {expected} Pieptönen", "cal.silent": "nichts gehört",
@@ -635,7 +760,7 @@ de: {
   "cal.err.faint": "Das Mikrofon hat nur {matched} von {expected} Pieptönen gehört. Stelle es näher an den Lautsprecher oder mach den Lautsprecher lauter und versuche es noch einmal.",
   "cal.err.nothing-to-trim": "{room} liegt ohnehin nur {delay} ms zurück; da gibt es nichts mehr zu kürzen.",
   "cal.err.always-drops": "Schon bei {first} ms Überspringen setzte der Ton aus. Lass den eingebauten Wert oder wähle den Modus „Am stabilsten“.",
-  "err.generic": "Das hat nicht geklappt: {error}",
+  "err.generic": "Das hat nicht geklappt.", "err.file": "In der Einstellungsdatei steckt ein Fehler, deshalb gelten die Vorgaben.", "err.field": "Bitte prüfe diesen Wert.",
 }};
 
 let lang = localStorage.getItem("klinke.lang") || ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
@@ -656,18 +781,57 @@ function h(tag, props, ...children) {
   for (const [key, value] of Object.entries(props || {})) {
     if (value === false || value == null) continue;
     if (key === "class") node.className = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
     else if (key in node && key !== "list" && key !== "form") node[key] = value;
     else node.setAttribute(key, value === true ? "" : value);
   }
-  for (const child of children.flat()) if (child != null && child !== false) node.append(child);
+  put(node, ...children);
   return node;
 }
-/** Replaces a node's content. Like `h`, it leaves out null and false, which
-    the DOM's own replaceChildren would print as text. */
+/** Replaces a node's content. Unlike the DOM's own replaceChildren it leaves
+    out null and false, which that would print as text. */
 function put(node, ...children) {
   node.replaceChildren(...children.flat().filter(child => child != null && child !== false));
 }
+
+/** Like `put`, but keeps the nodes that are there and changes only what is
+    different. So the focus stays where it is, nothing that moves starts over,
+    and a screen reader is not told everything anew. Nodes with the same
+    `data-key` belong together. */
+function update(node, ...children) { match(node, h("div", {}, ...children)); }
+const HANDLERS = ["onclick", "oninput", "onchange", "ontoggle"];
+function match(parent, wanted) {
+  const keyOf = node => (node.dataset && node.dataset.key) || null;
+  const keys = new Set([...wanted.childNodes].map(keyOf));
+  const known = new Map([...parent.children].filter(keyOf).map(node => [keyOf(node), node]));
+  let at = parent.firstChild;
+  const skip = () => { while (at && keyOf(at) && !keys.has(keyOf(at))) { const gone = at; at = at.nextSibling; gone.remove(); } };
+  for (const now of [...wanted.childNodes]) {
+    skip();
+    const key = keyOf(now);
+    const old = key ? known.get(key) : at && !keyOf(at) ? at : null;
+    if (!old || old.nodeName !== now.nodeName) { parent.insertBefore(now, at); if (old) { if (old === at) at = at.nextSibling; old.remove(); } continue; }
+    if (old !== at) {
+      const focused = document.activeElement;
+      parent.insertBefore(old, at);
+      if (old.contains(focused)) focused.focus();
+    }
+    become(old, now);
+    at = old.nextSibling;
+  }
+  while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+}
+function become(old, now) {
+  if (old.nodeType === Node.TEXT_NODE) { if (old.data !== now.data) old.data = now.data; return; }
+  if (old.nodeName === "CANVAS") return;
+  const ours = name => name === "open" && old.nodeName === "DETAILS";   // the user folds these
+  for (const { name } of [...old.attributes]) if (!now.hasAttribute(name) && !ours(name)) old.removeAttribute(name);
+  for (const { name, value } of now.attributes) if (old.getAttribute(name) !== value && !ours(name)) old.setAttribute(name, value);
+  for (const name of HANDLERS) old[name] = now[name];
+  match(old, now);
+  if ("value" in now && old.value !== now.value) old.value = now.value;
+  if ("checked" in now && old.checked !== now.checked) old.checked = now.checked;
+}
+
 async function api(method, path, body) {
   const options = { method, headers: {} };
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
@@ -677,230 +841,259 @@ async function api(method, path, body) {
   return data;
 }
 let toastTimer;
-function toast(text, bad) {
-  const node = $("toast");
-  node.textContent = text; node.className = bad ? "toast bad" : "toast"; node.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, bad ? 9000 : 5000);
+/** A short message at the bottom. `tech` is what the service said, folded. */
+function toast(text, bad, tech) {
+  const node = $("toast"), stay = time => { clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true; }, time); };
+  // An open dialog makes everything outside it unreachable.
+  (document.querySelector("dialog[open]") || document.body).append(node);
+  put(node, h("p", {}, text), tech && h("details", { class: "tech", ontoggle: () => stay(60000) }, h("summary", {}, t("why.tech")), h("code", {}, tech)));
+  node.className = bad ? "toast bad" : "toast"; node.hidden = false;
+  stay(bad ? 9000 : 5000);
 }
 /** Runs an action and says so if it fails. */
 async function attempt(action) {
-  try { return await action(); } catch (error) { toast(t("err.generic", { error: error.message }), true); return undefined; }
+  try { return await action(); } catch (error) {
+    // The browser's own error for a request nobody answered is a TypeError.
+    if (error instanceof TypeError) toast(t("offline"), true); else toast(t("err.generic"), true, error.message);
+    return undefined;
+  }
 }
+const copy = text => attempt(async () => { await navigator.clipboard.writeText(text); toast(t("act.copied")); });
 function fill(range) { const min = +range.min || 0, max = +range.max || 100; range.style.setProperty("--fill", ((range.value - min) / (max - min) * 100) + "%"); }
 
 // ---------------------------------------------------------------- state
 let state = null;      // /api/state
 let system = null;     // /api/system
 let online = true;
-const open = new Set();          // rooms whose details are open
-const held = new Map();          // control key -> time until which our own value stands
-const HOLD = 3500;
-const hold = key => held.set(key, Date.now() + HOLD);
-const holding = key => (held.get(key) || 0) > Date.now();
-
-// ---------------------------------------------------------------- rooms
-function roomOrder(rooms) {
-  return [...rooms].sort((a, b) => (a.enabled === b.enabled ? a.name.localeCompare(b.name, lang) : a.enabled ? -1 : 1));
+const open = new Set();          // outputs whose details are open
+const held = new Map();          // what is set -> [our own value, until when it stands]
+let grabbed = null;              // the slider the pointer holds
+const hold = (what, value) => held.set(what, [value, Date.now() + 3500]);
+/** What the user has just set, until the service tells the same. */
+function holding(what, otherwise) {
+  if (!held.has(what)) return otherwise;
+  const [value, until] = held.get(what);
+  if (until > Date.now() || what === grabbed) return value;
+  held.delete(what);
+  return otherwise;
 }
-function says(room, blocked) {
-  // A player that is off can neither be ready nor lag behind.
-  if (room.ma && room.missing && (room.state === "idle" || room.state === "disabled")) return { text: t("says.ma.missing"), bad: false };
-  const out = [];
-  let bad = false;
-  switch (room.state) {
-    case "disabled": out.push(t("says.off")); break;
-    case "idle": out.push(room.is_default ? t("says.chosen") : t("says.idle")); break;
-    case "connecting": out.push(blocked ? t("says.blocked") : t("says.connecting")); bad = blocked; break;
-    case "playing": out.push(t("says.playing", { time: new Date(room.playing_since * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })); break;
-    case "released": out.push(t(room.ma ? "says.ma.released" : "says.released")); break;
-    case "calibrating": out.push(t("says.calibrating")); break;
-    case "error": out.push(t("says.error", { error: (room.error || "").replace(/\.?$/, ".") })); bad = true; break;
+document.addEventListener("pointerdown", event => {
+  grabbed = event.target.dataset && !event.target.disabled && event.target.dataset.hold || null;
+  if (grabbed) hold(grabbed, event.target.value);
+});
+for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { if (grabbed && held.has(grabbed)) hold(grabbed, held.get(grabbed)[0]); grabbed = null; });
+
+const next = new Map(), sending = new Set();
+/** Sends the values of one thing one after another, skipping outdated ones. */
+async function send(what, value, action) {
+  next.set(what, value);
+  if (sending.has(what)) return;
+  sending.add(what);
+  while (next.has(what)) {
+    const latest = next.get(what); next.delete(what);
+    if (!await attempt(async () => { await action(latest); return true; })) held.delete(what);
   }
-  if (room.group) out.push(t("says.group", { group: room.group }));
-  if (room.missing) out.push(t(room.ma ? "says.ma.missing" : "says.missing"));
-  if (room.enabled && room.state !== "error" && room.state !== "released") out.push(t("says.behind", { delay: seconds(room.delay_ms) }));
-  return { text: out.join(" "), bad };
+  sending.delete(what);
 }
 
+/** A slider that shows its value and passes it on: `slide` while it moves,
+    `settle` when it is let go. `what` is the thing it sets; several sliders
+    can set the same. */
+function slider(key, what, value, props, { word = String, slide, settle }) {
+  const range = h("input", { type: "range", step: 1, ...props, "data-key": key, "data-hold": what, value: holding(what, value) });
+  fill(range);
+  range.oninput = event => {
+    const set = event.target.value;
+    hold(what, set);
+    for (const input of document.querySelectorAll("input[data-hold]")) if (input.dataset.hold === what) { input.value = set; fill(input); input.nextElementSibling.textContent = word(set); }
+    if (slide) { clearTimeout(slider[what]); slider[what] = setTimeout(() => send(what, +set, slide), 120); }
+  };
+  if (settle) range.onchange = event => settle(+event.target.value);
+  return [range, h("output", {}, word(range.value))];
+}
+
+// ---------------------------------------------------------------- outputs
 /** What a row needs to know, the same for a Sonos room and a player of Music
-    Assistant. `key` tells its controls apart. */
+    Assistant. `key` tells its controls apart, `mark` those of one name. */
 function roomItem(room) {
-  return { ...room, key: room.name, level: state.volumes[room.name], details: () => roomDetails(room),
+  return { ...room, reach: room.group && room.group !== room.name ? "act.onlyRoom" : null, key: room.name, level: state.volumes[room.name], details: () => roomDetails(room),
     setLevel: change => api("POST", "/api/volume", { room: room.name, ...change }),
     offer: enabled => changeRoom(room.name, { enabled }) };
 }
 function playerItem(player) {
-  return { ...player, ma: true, group: null, key: "ma:" + player.id, level: player.volume == null ? null : { volume: player.volume, muted: player.muted },
+  const mark = player.label && player.label !== player.name ? player.label.slice(player.name.length).replace(/^[ ·]+/, "") : "";
+  return { ...player, ma: true, mark, group: null, reach: player.group ? "act.wholeGroup" : null, key: "ma:" + player.id, level: player.volume == null ? null : { volume: player.volume, muted: player.muted },
     details: () => playerDetails(player),
     setLevel: change => api("POST", "/api/player/volume", { id: player.id, ...change }),
     offer: enabled => changePlayer(player.id, enabled) };
 }
+const byName = (a, b) => (a.missing === b.missing ? a.name.localeCompare(b.name, lang) || a.key.localeCompare(b.key) : a.missing ? 1 : -1);
+const roomItems = () => state.snapshot.rooms.map(roomItem).sort(byName);
+const playerItems = () => (state.snapshot.music_assistant ? state.snapshot.music_assistant.players : []).map(playerItem).sort(byName);
+const nameOf = item => [item.name, item.mark && h("span", { class: "mark" }, item.mark)];
+const fullName = item => (item.mark ? item.name + ", " + item.mark : item.name);
 
-let shown = "";        // what the list was last built from
-let pluggedInto = null; // the output the cable ended at then
-function renderRooms() {
-  const patch = $("patch");
-  const snapshot = state.snapshot;
-  const music = snapshot.music_assistant;
-  const players = music ? roomOrder(music.players).map(playerItem) : [];
-  // A server may have many players; the ones not chosen step back once some are.
-  const spare = players.filter(player => !player.enabled).length;
-  const folds = spare > 0 && spare < players.length;
-  const listed = folds && !open.has("ma") ? players.filter(player => player.enabled) : players;
-  const rooms = roomOrder(snapshot.rooms).map(roomItem);
-  // Built only when something it shows has changed: rebuilding restarts the
-  // lamp's breathing, and loses a half-made selection.
-  const now = JSON.stringify([snapshot, state.volumes, state.format, [...open], lang,
-    [...held].filter(([key, value]) => typeof value === "number" && value > Date.now()).map(([key]) => key), settingsLoaded && settingsLoaded.rooms, settingsLoaded && settingsLoaded.music_assistant.address]);
-  if (now === shown) return;
-  shown = now;
-  renderNotices(snapshot);
-  $("sending").textContent = snapshot.port ? t("sending", { encoding: snapshot.encoding, port: snapshot.port }) : "";
-
-  if (!rooms.length && !players.length) {
-    const kind = snapshot.phase === "no-sound-server" ? "sound" : snapshot.phase === "searching" ? "searching" : "starting";
-    put(patch, h("div", { class: "empty" },
-      h("h2", {}, t("empty." + kind + ".h")), h("p", {}, t("empty." + kind + ".p")),
-      kind === "searching" && h("button", { class: "btn", type: "button", onclick: rescan }, t("empty.again"))));
-    return;
+/** How an output is doing: one state, and what to know about it if it is
+    not as it should be. */
+function standing(item) {
+  if (!online) return { tone: "bad", text: t("is.offline"), away: true };
+  const music = state.snapshot.music_assistant;
+  const at = (tone, key, more) => ({ tone, text: t("is." + key, more) });
+  if (item.ma && music && (music.problem || !music.connected)) return { ...at("bad", "server"), away: true, note: t("why.server") };
+  if (item.ma && (item.missing || /cannot reach this player/.test(item.error || ""))) return { ...at("bad", "away"), away: true, note: t("why.away") };
+  const blocked = !item.ma && state.snapshot.notices.some(n => n.code === "firewall" && n.room && (n.room === item.name || n.room === item.group));
+  switch (item.state) {
+    case "playing": return at("live", "playing", { time: new Date(item.playing_since * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) });
+    case "connecting": return blocked ? at("bad", "blocked") : at("wait", "connecting");
+    case "calibrating": return at("wait", "calibrating");
+    case "released": return { ...at("wait", "released"), note: t(item.ma ? "why.released.ma" : "why.released") };
+    case "error": return { ...at("bad", "error"), note: t("why.error"), tech: item.error };
   }
-  const items = [...rooms, ...listed];
-  const active = items.findIndex(item => item.is_default);   // -1: the PC's own output
-  const local = snapshot.local_output;
-  const plugged = active < 0 ? "" : items[active].key;
-  patch.classList.toggle("moved", pluggedInto !== null && pluggedInto !== plugged);
-  pluggedInto = plugged;
-  const rows = [
-    h("div", { class: "source" },
-      h("div", { class: "rail" }, h("span", { class: "jack" })),
-      h("div", { class: "label" }, h("b", {}, t("source.name")), h("span", {}, t("source.sub")))),
-    h("div", { class: "row local " + (active < 0 ? "end" : "through") },
-      h("div", { class: "rail" }, h("span", { class: "socket" })),
-      h("div", { class: "strip" },
-        h("div", { class: "place" }, h("div", { class: "name" }, local ? local.description : t("local.unknown")), h("div", { class: "says" }, t("local.sub"))),
-        h("div", { class: "acts" }, active < 0
-          ? h("button", { class: "btn", type: "button", disabled: true }, t("act.here"))
-          : h("button", { class: "btn go", type: "button", disabled: !local, onclick: () => choose(null) }, t("act.back"))))),
-    ...rooms.map((room, index) => roomRow(room, index, active, snapshot)),
-    music && h("div", { class: "row part" + (active >= rooms.length ? " through" : "") },
-      h("div", { class: "rail" }),
-      h("div", { class: "label" }, h("b", {}, "Music Assistant"), h("span", {}, musicSays(music, rooms.length)))),
-    ...listed.map((player, index) => roomRow(player, rooms.length + index, active, snapshot)),
-    folds && h("div", { class: "row" }, h("div", { class: "rail" }), h("div", { class: "strip" },
-      h("button", { class: "btn quiet", type: "button", "data-key": "ma", "aria-expanded": open.has("ma") ? "true" : "false", style: "justify-self:start",
-        onclick: () => { open.has("ma") ? open.delete("ma") : open.add("ma"); renderRooms(); } }, open.has("ma") ? t("ma.less") : t("ma.more", { count: spare })))),
-  ];
-  // Keep what the user is touching: replace only rows that are not in use.
-  const focused = document.activeElement && patch.contains(document.activeElement) ? document.activeElement : null;
-  const focusKey = focused && focused.dataset.key;
-  put(patch, ...rows);
-  if (focusKey) { const again = patch.querySelector('[data-key="' + CSS.escape(focusKey) + '"]'); if (again) again.focus(); }
+  if (item.missing) return at("wait", "missing");
+  return at("", item.is_default ? "chosen" : "idle");
+}
+function statusLine(item, now) {
+  const more = [];
+  if (item.group && item.group !== item.name) more.push(t("is.group", { group: item.group }));
+  if (now.tone !== "bad" && item.level && item.level.muted) more.push(t("is.muted"));
+  else if (now.tone !== "bad" && item.level && item.level.volume === 0) more.push(t("is.zero"));
+  if (now.tone === "live" || now.tone === "") more.push(t("is.behind", { delay: seconds(item.delay_ms) }));
+  return [now.text, ...more].join(" · ");
+}
+function noteOf(now) {
+  return now.note && h("div", { class: "note" }, h("p", {}, now.note),
+    now.tech && h("details", { class: "tech" }, h("summary", {}, t("why.tech")), h("code", {}, now.tech)));
 }
 
-function musicSays(music, rooms) {
-  if (music.problem) return t("ma.offline");
-  if (!music.connected) return t("ma.connecting");
-  return music.players.length ? t(rooms ? "ma.sub" : "ma.subAlone") : t("ma.none");
+function fader(item, place) {
+  const level = item.level, muted = !!(level && level.muted), away = !!standing(item).away;
+  if (!level) return h("div", { class: "fader" }, h("span", { class: "state" }, t("act.noVolume")));
+  return h("div", { class: "fader" },
+    slider("volume:" + place + item.key, "volume:" + item.key, level.volume, { min: 0, max: 100, disabled: away, "aria-label": t("act.volume", { room: fullName(item) + (item.reach ? ", " + t(item.reach) : "") }) },
+      { slide: volume => item.setLevel({ volume }) }),
+    item.reach && h("span", { class: "state" }, t(item.reach)),
+    h("button", { class: "btn quiet", type: "button", disabled: away, "data-key": "mute:" + place + item.key,
+      onclick: () => attempt(async () => { await item.setLevel({ muted: !muted }); await refresh(); }) }, t(muted ? "act.unmute" : "act.mute")));
 }
 
-/** The row of a `roomItem` or a `playerItem`. */
-function roomRow(room, index, active, snapshot) {
-  const blocked = !room.ma && snapshot.notices.some(n => n.code === "firewall" && n.room && (n.room === room.name || n.room === room.group));
-  const said = says(room, blocked);
-  const classes = ["row"];
-  if (!room.enabled) classes.push("off");
-  if (index === active) classes.push("end"); else if (index < active) classes.push("through");
-  if (room.state === "playing") classes.push("live");
-  if (room.state === "connecting" || room.state === "calibrating") classes.push("wait");
-  if (room.state === "error" || blocked) classes.push("fail");
+/** Where the card stays at the top, nothing with the focus may hide behind it. */
+const covered = () => (getComputedStyle($("now")).position === "sticky" ? $("now").offsetHeight + 16 : 0);
+new ResizeObserver(() => { document.documentElement.style.scrollPaddingTop = covered() + "px"; }).observe($("now"));
+document.addEventListener("focusin", ({ target }) => requestAnimationFrame(() => {
+  if (!covered() || $("page-rooms").hidden || target.closest("#now, dialog, header") || !target.matches(":focus-visible")) return;
+  const hidden = $("now").getBoundingClientRect().bottom + 8 - target.getBoundingClientRect().top;
+  if (hidden > 0) scrollBy(0, -hidden);
+}));
 
-  const volume = room.level;
-  const volumeKey = "volume:" + room.key;
-  const range = h("input", { type: "range", min: 0, max: 100, step: 1, "aria-label": t("act.volume", { room: room.name }),
-    "data-key": volumeKey, disabled: !volume, value: volume ? volume.volume : 0 });
-  const shown = h("output", {}, volume ? String(volume.volume) : "");
-  if (holding(volumeKey)) { range.value = held.get(volumeKey + ":value"); shown.textContent = range.value; }
-  fill(range);
-  let sendTimer;
-  range.addEventListener("input", () => {
-    fill(range); shown.textContent = range.value; hold(volumeKey); held.set(volumeKey + ":value", range.value);
-    clearTimeout(sendTimer);
-    sendTimer = setTimeout(() => attempt(() => room.setLevel({ volume: +range.value })), 120);
-  });
-  const muted = volume && volume.muted;
-  const mute = h("button", { class: "btn quiet", type: "button", "aria-pressed": muted ? "true" : "false", disabled: !volume, "data-key": "mute:" + room.key,
-    onclick: () => attempt(async () => { await room.setLevel({ muted: !muted }); await refresh(); }) }, muted ? t("act.unmute") : t("act.mute"));
+let announced = "";
+/** Everything the page with the outputs shows. */
+function renderRooms() {
+  const snapshot = state.snapshot, music = snapshot.music_assistant, local = snapshot.local_output;
+  const allRooms = roomItems(), allPlayers = playerItems();
+  const rooms = allRooms.filter(room => room.enabled), players = allPlayers.filter(player => player.enabled);
+  const active = [...rooms, ...players].find(item => item.is_default);
 
-  const isOpen = open.has(room.key);
-  const acts = room.enabled
-    ? [index === active
-        ? h("button", { class: "btn", type: "button", disabled: true }, t("act.here"))
-        : h("button", { class: "btn go", type: "button", disabled: !room.sink, "data-key": "play:" + room.key, onclick: () => choose(room.sink) }, t("act.play")),
-       h("button", { class: "btn quiet", type: "button", "aria-expanded": isOpen ? "true" : "false", "data-key": "more:" + room.key,
-         onclick: () => { isOpen ? open.delete(room.key) : open.add(room.key); renderRooms(); } }, isOpen ? t("act.less") : t("act.details"))]
-    : [h("button", { class: "btn", type: "button", "data-key": "offer:" + room.key, onclick: () => room.offer(true) }, t("act.offer"))];
+  renderNow(active, local);
+  renderNotices(snapshot);
+  renderManage();
+  if (settingsLoaded) renderMusicStatus();
 
-  return h("div", { class: classes.join(" ") },
-    h("div", { class: "rail" }, h("span", { class: "socket" })),
+  const row = (key, here, name, says, tone, acts, ...rest) => h("div", { class: ["row", here && "here", tone].filter(Boolean).join(" "), "data-key": "row:" + key },
+    h("div", {}, h("div", { class: "socket" })),
     h("div", { class: "strip" },
-      h("div", { class: "place" }, h("div", { class: "name" }, room.name), h("div", { class: "says" + (said.bad ? " bad" : "") }, said.text)),
-      room.enabled ? h("div", { class: "fader" }, range, shown, mute) : h("div", {}),
-      h("div", { class: "acts" }, acts)),
-    room.enabled && isOpen && room.details());
+      h("div", { class: "place" }, h("div", { class: "name" }, name), h("div", { class: "state" + (tone && tone !== "away" ? " " + tone.replace("away ", "") : "") }, says)), acts), rest);
+  // It stays the same button when the sound goes there, so the focus stays too.
+  const pick = (key, here, sink, name, bad) => h("button", { class: "btn pick" + (here ? " here" : ""), type: "button", "data-key": "pick:" + key,
+    disabled: !here && sink === undefined, "aria-disabled": here ? "true" : null, "aria-label": t("act.about", { act: t(here ? (bad ? "act.chosen" : "act.here") : "act.pick"), room: name }),
+    onclick: here ? null : () => choose(sink) }, t(here ? (bad ? "act.chosen" : "act.here") : "act.pick"));
+  const itemRow = item => {
+    const here = item === active, now = standing(item), isOpen = open.has(item.key);
+    const line = h("div", { class: "acts", "data-key": "acts:" + item.key }, pick(item.key, here, item.sink && !now.away ? item.sink : undefined, fullName(item), now.tone === "bad"),
+      h("button", { class: "btn quiet fold", type: "button", "aria-expanded": isOpen ? "true" : "false", "data-key": "more:" + item.key,
+        "aria-label": t("act.about", { act: t("act.details"), room: fullName(item) }),
+        onclick: () => { isOpen ? open.delete(item.key) : open.add(item.key); renderRooms(); } }, t("act.details")));
+    return row(item.key, here, nameOf(item), statusLine(item, now), now.away ? (here ? "away bad" : "away") : now.tone,
+      [h("div", { "data-key": "slot:" + item.key }, !here && item.state === "playing" && fader(item, "row:")), line], isOpen && item.details());
+  };
+
+  const nothing = !rooms.length && !players.length;
+  const kind = allRooms.length || allPlayers.length ? "none" : snapshot.phase === "no-sound-server" ? "sound" : snapshot.phase === "searching" ? "searching" : "starting";
+  update($("patch"),
+    row("local", !active && !!local, local ? local.description : t("local.unknown"), t(online ? "list.local" : "is.offline"), online && local ? "" : !active && local ? "away bad" : "away",
+      [h("div", {}), h("div", { class: "acts" }, pick("local", !active && !!local, local && online ? null : undefined, local ? local.description : t("local.unknown"), !online))]),
+    rooms.map(itemRow),
+    music && (players.length > 0 || !music.connected) && h("div", { class: "row part", "data-key": "part" }, h("span", {}),
+      h("div", {}, h("b", {}, "Music Assistant"), h("span", {}, t(music.problem ? "ma.offline" : !music.connected ? "ma.connecting" : "ma.sub")))),
+    players.map(itemRow),
+    nothing && h("div", { class: "empty", "data-key": "empty" }, h("h2", {}, t("empty." + kind + ".h")), h("p", {}, t("empty." + kind + ".p")),
+      kind === "searching" && h("button", { class: "btn", type: "button", onclick: rescan }, t("empty.again")),
+      kind === "none" && h("button", { class: "btn go", type: "button", onclick: openManage }, t("manage.open"))));
+
+  const spare = allRooms.length + allPlayers.filter(player => !player.missing && !player.room).length - rooms.length - players.filter(player => !player.missing && !player.room).length;
+  update($("under"),
+    spare > 0 && !nothing && h("span", {}, t(spare === 1 ? "under.one" : "under.more", { count: spare })),
+    settingsLoaded && !settingsLoaded.music_assistant.address && h("span", {}, t("under.ma")),
+    settingsLoaded && !settingsLoaded.music_assistant.address && h("button", { class: "btn quiet", type: "button", onclick: () => goTo("f-music_assistant-address") }, t("under.maSetup")));
+}
+
+function renderNow(item, local) {
+  const now = item || !online ? standing(item) : local ? { tone: "", text: t("now.local") } : { tone: "bad", text: t("now.none") };
+  const name = item ? fullName(item) : local ? local.description : t("local.unknown");
+  const goes = t(now.tone === "bad" ? "now.chosen" : "now.to"), via = item && item.ma ? goes + " · Music Assistant" : goes;
+  update($("now"), h("div", { class: "now " + now.tone },
+    h("div", { class: "cable", "aria-hidden": "true" }),
+    h("div", { class: item && !now.away ? "" : "wide" }, h("p", { class: "to" }, via), h("h1", { id: "now-name", tabindex: "-1" }, item ? nameOf(item) : name),
+      h("p", { class: "state " + now.tone }, item ? statusLine(item, now) : now.text)),
+    item && !now.away && fader(item, ""),
+    item && h("button", { class: "btn go", type: "button", disabled: !local || !online, "data-key": "back",
+      onclick: async () => { await choose(null); $("now-name").focus(); } }, t("now.back")),
+    noteOf(now)));
+  // Said once per change, whatever else is redrawn. The time is no change.
+  const said = name + ": " + now.text;
+  if (said !== announced) { if (announced) $("announce").textContent = said; announced = said; }
 }
 
 function roomDetails(room) {
   const format = state.format;
   const canTrim = format !== "mp3" && room.trim_source !== "fixed" && room.trim_source !== "off";
-  const limit = format === "aac" ? 7000 : 450, step = format === "aac" ? 50 : 25;
-  const trimKey = "trim:" + room.name;
-  const trim = h("input", { type: "range", min: 0, max: limit, step, disabled: !canTrim, "data-key": trimKey, "aria-label": t("more.skip"),
-    value: holding(trimKey) ? held.get(trimKey + ":value") : Math.min(canTrim ? room.base_trim_ms : room.trim_ms, limit) });
-  const trimShown = h("output", {}, t("more.skipOf", { ms: trim.value }));
-  fill(trim);
-  trim.addEventListener("input", () => { fill(trim); trimShown.textContent = t("more.skipOf", { ms: trim.value }); hold(trimKey); held.set(trimKey + ":value", trim.value); });
-  trim.addEventListener("change", () => changeRoom(room.name, { trim_ms: +trim.value }));
-
-  const loudKey = "loud:" + room.name;
-  const loud = h("input", { type: "range", min: 1, max: 100, step: 1, "data-key": loudKey, "aria-label": t("more.loud"),
-    value: holding(loudKey) ? held.get(loudKey + ":value") : room.max_volume });
-  const loudShown = h("output", {}, loud.value);
-  fill(loud);
-  loud.addEventListener("input", () => { fill(loud); loudShown.textContent = loud.value; hold(loudKey); held.set(loudKey + ":value", loud.value); });
-  loud.addEventListener("change", () => changeRoom(room.name, { max_volume: +loud.value }));
-
-  const waits = Math.round(6 + (format === "wav" ? 0.5 : 7));
+  const limit = format === "aac" ? 7000 : 450;
+  const trimKey = "trim:" + room.name, loudKey = "loud:" + room.name;
+  const from = room.trim_source === "default" && format === "wav" ? (measuresItself() ? "soon" : "unmeasured") : room.trim_source;
   return h("div", { class: "more" },
     h("div", {},
-      h("h3", {}, t("more.delay")),
-      h("p", {}, t("more.delayText")),
-      h("div", { class: "line" }, trim, trimShown),
-      h("p", { class: "from" }, t("more.from." + (room.trim_source === "default" && format === "wav" ? (measuresItself() ? "soon" : "unmeasured") : room.trim_source)),
-        canTrim && room.trim_ms < room.base_trim_ms && " " + t("more.margin", { margin: room.base_trim_ms - room.trim_ms, ms: room.trim_ms })),
-      h("div", { class: "line", style: "margin-top:.5rem" },
-        h("button", { class: "btn mic", type: "button", "data-key": "measure:" + room.name, onclick: () => openCalibration(room.name) }, t("more.measure")),
-        room.trim_source === "room" && h("button", { class: "btn quiet", type: "button", onclick: () => { held.delete(trimKey); changeRoom(room.name, { trim_ms: null }); } }, t(format === "wav" ? "more.forget" : "more.useDefault")))),
-    h("div", {},
-      h("h3", {}, t("more.loud")),
+      h("h3", {}, t("more.volume")),
+      room.group && room.group !== room.name && h("p", {}, t("more.volumeGroup", { group: room.group })),
+      fader(roomItem(room), "more:"),
+      h("h3", { style: "margin-top:1rem" }, t("more.loud")),
       h("p", {}, t("more.loudText")),
-      h("div", { class: "line" }, loud, loudShown),
-      ownSetting(room.name, "max_volume") && h("div", { class: "line", style: "margin-top:.5rem" },
-        h("button", { class: "btn quiet", type: "button", onclick: () => { held.delete(loudKey); changeRoom(room.name, { max_volume: null }); } }, t("more.loudUseAll")))),
-    h("div", { class: "foot" },
-      h("button", { class: "btn", type: "button", "data-key": "test:" + room.name, disabled: !room.sink,
-        onclick: () => attempt(async () => { await api("POST", "/api/test", { room: room.name }); toast(t("test.sent", { room: room.name, seconds: waits })); }) }, t("more.test")),
-      h("button", { class: "btn quiet", type: "button", onclick: () => { open.delete(room.name); changeRoom(room.name, { enabled: false }); } }, t("more.remove")),
-      h("small", {}, t("more.tech", { sink: room.sink || "?", address: room.address }))));
+      h("div", { class: "line" }, slider(loudKey, loudKey, room.max_volume, { min: 1, max: 100, "aria-label": t("more.loud") }, { settle: value => setRoom(loudKey, room.name, "max_volume", value) })),
+      ownSetting(room.name, "max_volume") && h("button", { class: "btn quiet", type: "button", onclick: () => setRoom(loudKey, room.name, "max_volume", null) }, t("more.loudUseAll"))),
+    h("div", {},
+      h("h3", {}, t("more.delay")),
+      h("p", {}, t("more.delayNow", { delay: seconds(room.delay_ms) }), " ", t("more.from." + from),
+        canTrim && room.trim_ms < room.base_trim_ms && " " + t("more.margin", { margin: room.base_trim_ms - room.trim_ms, ms: room.trim_ms })),
+      canTrim && h("p", {}, t("more.measureText")),
+      canTrim && h("div", { class: "line" },
+        h("button", { class: "btn mic", type: "button", "data-key": "measure:" + room.name, onclick: () => openCalibration(room.name) }, t("more.measure")),
+        room.trim_source === "room" && h("button", { class: "btn quiet", type: "button", "data-key": "forget:" + room.name, onclick: () => setRoom(trimKey, room.name, "trim_ms", null) }, t(format === "wav" ? "more.forget" : "more.useDefault"))),
+      canTrim && h("details", { class: "tech" }, h("summary", {}, t("more.byHand")), h("p", {}, t("more.byHandText")),
+        h("div", { class: "line" }, slider(trimKey, trimKey, Math.min(room.base_trim_ms, limit), { min: 0, max: limit, step: format === "aac" ? 50 : 25, "aria-label": t("more.skip") },
+          { word: ms => t("more.skipOf", { ms }), settle: value => setRoom(trimKey, room.name, "trim_ms", value) })))),
+    detailsFoot(roomItem(room), "/api/test", { room: room.name }, Math.round(6 + (format === "wav" ? 0.5 : 7)), room.address));
 }
 
 function playerDetails(player) {
   return h("div", { class: "more" },
-    h("div", {}, h("h3", {}, t("more.delay")), h("p", {}, t("more.ma.delayText"))),
-    h("div", { class: "foot" },
-      h("button", { class: "btn", type: "button", "data-key": "test:ma:" + player.id, disabled: !player.sink,
-        onclick: () => attempt(async () => { await api("POST", "/api/player/test", { id: player.id }); toast(t("test.sent", { room: player.name, seconds: 5 })); }) }, t("more.test")),
-      h("button", { class: "btn quiet", type: "button", onclick: () => { open.delete("ma:" + player.id); changePlayer(player.id, false); } }, t("more.remove")),
-      h("small", {}, t("more.ma.tech", { sink: player.sink || "?", id: player.id }))));
+    h("div", {}, h("h3", {}, t("more.volume")), fader(playerItem(player), "more:")),
+    h("div", {}, h("h3", {}, t("more.delay")), h("p", {}, t(player.room ? "more.ma.room" : "more.ma.delayText", { room: player.room }))),
+    detailsFoot(playerItem(player), "/api/player/test", { id: player.id }, 5, [...about(player), player.id].join(" · ")));
+}
+function detailsFoot(item, path, body, wait, address) {
+  const now = standing(item);
+  return h("div", { class: "foot" }, h("button", { class: "btn", type: "button", "data-key": "test:" + item.key, disabled: !item.sink || !!now.away,
+      onclick: () => attempt(async () => { await api("POST", path, body); toast(t("test.sent", { room: item.name, seconds: wait })); }) }, t("more.test")),
+    h("button", { class: "btn quiet", type: "button", onclick: () => { open.delete(item.key); item.offer(false); } }, t("more.remove")),
+    h("small", {}, t("more.tech", { address, sink: item.sink || "–" })), !item.is_default && noteOf(now));
 }
 
 /** Whether Klinke measures rooms without being asked. */
@@ -914,50 +1107,201 @@ function ownSetting(room, key) {
 }
 
 function renderNotices(snapshot) {
+  const box = (bad, text, ...rest) => h("div", { class: "notice" + (bad ? " bad" : "") }, h("p", {}, text), rest);
   const nodes = snapshot.notices.map(notice => {
-    if (notice.code === "firewall") {
-      return h("div", { class: "notice" }, h("p", {}, t(notice.fix ? "notice.firewall" : "notice.firewallUnknown", { room: notice.room, port: notice.port }),
-        notice.fix && h("br"), notice.fix && h("code", {}, notice.fix)));
+    switch (notice.code) {
+      case "firewall": return box(false, t(notice.fix ? "notice.firewall" : "notice.firewallUnknown", { room: notice.room, port: notice.port }),
+        notice.fix && h("div", {}, h("code", {}, notice.fix), " ", h("button", { class: "btn quiet", type: "button", onclick: () => copy(notice.fix) }, t("act.copy"))));
+      case "trim-lowered": case "pc-dropouts": case "fallback": return box(false, t("notice." + notice.code, { room: notice.room }));
+      case "port": return box(false, t("notice.port", { wanted: settingsLoaded ? settingsLoaded.network.port : "", port: notice.port }));
+      default: return box(true, notice.text);
     }
-    if (notice.code === "trim-lowered") {
-      return h("div", { class: "notice" }, h("p", {}, t("notice.trim-lowered", { room: notice.room })));
-    }
-    if (notice.code === "pc-dropouts") {
-      return h("div", { class: "notice" }, h("p", {}, t("notice.pc-dropouts", { room: notice.room })));
-    }
-    if (notice.code === "fallback") {
-      return h("div", { class: "notice" }, h("p", {}, t("notice.fallback", { room: notice.room })));
-    }
-    if (notice.code === "port") {
-      return h("div", { class: "notice" }, h("p", {}, t("notice.port", { wanted: settingsLoaded ? settingsLoaded.network.port : "", port: notice.port })));
-    }
-    return h("div", { class: "notice bad" }, h("p", {}, notice.text));
   });
   const problem = snapshot.music_assistant && snapshot.music_assistant.problem;
-  if (problem) {
-    const key = "ma.problem." + problem.code;
-    const address = settingsLoaded ? settingsLoaded.music_assistant.address : "";
-    nodes.push(h("div", { class: "notice bad" }, h("p", {}, t(key in TEXT.en ? key : "ma.problem.other", { address, error: problem.text }))));
-  }
-  put($("notices"), ...nodes);
+  if (problem) nodes.push(box(true, musicProblem(problem), !(("ma.problem." + problem.code) in TEXT.en) || problem.code === "other" ? h("details", { class: "tech" }, h("summary", {}, t("why.tech")), h("code", {}, problem.text)) : null, problem.code !== "unreachable" &&
+    h("button", { class: "btn", type: "button", style: "margin-top:.5rem", onclick: () => goTo("f-music_assistant-token") }, t("ma.settings"))));
+  update($("notices"), ...nodes);
+}
+function musicProblem(problem) {
+  const key = "ma.problem." + problem.code;
+  return t(key in TEXT.en ? key : "ma.problem.other", { address: settingsLoaded ? settingsLoaded.music_assistant.address : ""});
 }
 
 async function choose(sink) { await attempt(() => api("POST", "/api/output", { sink })); await refresh(); }
-async function changeRoom(room, change) { await attempt(() => api("POST", "/api/room", { room, ...change })); await refresh(); loadSettings(false); }
-async function changePlayer(id, enabled) { await attempt(() => api("POST", "/api/player", { id, enabled })); await refresh(); loadSettings(false); }
+async function changeRoom(room, change) { await attempt(() => api("POST", "/api/room", { room, ...change })); await loadSettings(false); await refresh(); }
+/** The same for a value with a slider: `what` is the slider's. */
+async function setRoom(what, room, name, value) {
+  if (value == null) held.delete(what);
+  await send(what, value, latest => api("POST", "/api/room", { room, [name]: latest }));
+  await loadSettings(false); await refresh();
+}
+async function changePlayer(id, enabled) { await attempt(() => api("POST", "/api/player", { id, enabled })); await loadSettings(false); await refresh(); }
 async function rescan() { await attempt(async () => { await api("POST", "/api/rescan", {}); toast(t("help.rescanned")); }); }
 
-// ---------------------------------------------------------------- polling
-async function refresh() {
-  try {
-    state = await api("GET", "/api/state");
-    online = true;
-  } catch (error) {
-    online = false;
+// ---------------------------------------------------------------- choosing outputs
+let shelves = null;      // which part of the dialog each player is in
+let looking = "";        // what is being searched for
+/** What a player is: how Music Assistant reaches it, its maker and model. */
+function about(player) {
+  if (player.group) return [t("manage.group")];
+  const { maker, model } = player;
+  const make = maker && model && !model.toLowerCase().startsWith(maker.toLowerCase()) ? maker + " " + model : model || maker;
+  return [...new Set([player.via, make].filter(Boolean))];
+}
+function openManage() {
+  shelves = new Map(); looking = "";
+  renderManage();
+  $("manage").showModal();
+}
+function renderManage() {
+  if (!shelves) return;
+  const rooms = roomItems(), players = playerItems();
+  // A player stays where it was when the dialog opened: switched on, it must
+  // not jump away from under the pointer.
+  for (const player of players) if (!shelves.has(player.id)) shelves.set(player.id, player.enabled ? "main" : player.missing ? "away" : player.room ? "twice" : "main");
+  const found = item => [item.name, ...(item.ma ? about(item) : [])].join(" ").toLowerCase().includes(looking.trim().toLowerCase());
+  const offer = item => {
+    const now = standing(item), says = item.ma ? about(item) : [];
+    if (item.missing) says.push(t(item.ma ? "is.away" : "is.missing"));
+    return h("label", { class: "offer", "data-key": "offer:" + item.key },
+      h("input", { type: "checkbox", class: "switch", role: "switch", checked: holding("offer:" + item.key, item.enabled),
+        onchange: event => { hold("offer:" + item.key, event.target.checked); item.offer(event.target.checked); } }),
+      h("span", {}, h("b", {}, item.name), says.length > 0 && h("small", {}, says.join(" · "))));
+  };
+  const shelf = (key, items, plain) => {
+    const here = items.filter(found);
+    if (!here.length) return null;
+    const on = here.filter(item => item.enabled).length;
+    const head = [t("manage." + key), h("span", {}, plain ? t("manage.on", { count: on }) : String(here.length))];
+    const text = !plain && h("p", {}, t("manage." + key + "Text"));
+    return plain ? h("div", { class: "offers", "data-key": "shelf:" + key }, h("h3", {}, head), here.map(offer))
+      : h("details", { class: "offers", "data-key": "shelf:" + key + (looking ? ":found" : ""), open: !!looking }, h("summary", {}, head), text, here.map(offer));
+  };
+  const on = key => players.filter(player => shelves.get(player.id) === key);
+  const lists = [shelf("sonos", rooms, true), shelf("ma", on("main"), true), shelf("twice", on("twice")), shelf("away", on("away"))];
+  update($("manage-content"),
+    h("div", { class: "body" }, h("h2", { id: "manage-title" }, t("manage.title")), h("p", { class: "lede" }, t("manage.lede")),
+      rooms.length + players.length > 8 && h("input", { type: "search", value: looking, placeholder: t("manage.search"), "aria-label": t("manage.search"), "data-key": "look",
+        oninput: event => { looking = event.target.value; renderManage(); } }),
+      lists, !lists.some(Boolean) && h("p", {}, t(looking ? "manage.none" : "empty.searching.p"))),
+    h("div", { class: "foot" }, h("button", { class: "btn quiet", type: "button", onclick: rescan }, t("help.rescan")),
+      h("button", { class: "btn go", type: "button", onclick: () => $("manage").close() }, t("manage.done"))));
+}
+$("open-manage").onclick = () => { if (state) openManage(); };
+$("manage").addEventListener("close", () => { shelves = null; });
+
+// ---------------------------------------------------------------- expert view
+let expert = localStorage.getItem("klinke.expert") === "on";
+let live = null;                 // /api/live
+const history = new Map();       // sink -> the last minute: [running_ms, sent_bytes, kbit/s, waiting_ms]
+const clock = ms => { const s = Math.floor(ms / 1000), two = n => String(n).padStart(2, "0"); return (s >= 3600 ? Math.floor(s / 3600) + ":" : "") + two(Math.floor(s / 60) % 60) + ":" + two(s % 60); };
+const megabytes = bytes => number(bytes / 1e6, 1) + " MB";
+const millis = ms => number(ms, 0) + " ms";
+let reading = false;
+async function readLive() {
+  if (reading || !expert || document.hidden || $("page-rooms").hidden) return;
+  reading = true;
+  try { live = await api("GET", "/api/live"); } catch { live = null; } finally { reading = false; }
+  if (!live) { history.clear(); renderExpert(); return; }
+  for (const sink of history.keys()) if (!live.streams.some(stream => stream.sink === sink)) history.delete(sink);
+  for (const stream of live.streams) {
+    let past = history.get(stream.sink) || [];
+    const last = past.at(-1);
+    if (last && (stream.running_ms < last[0] || stream.sent_bytes < last[1])) past = [];   // a new stream
+    if (last && stream.running_ms === last[0]) continue;
+    // Over a few seconds, since what is sent comes in lumps. After a pause in
+    // reading, for instance on another page, it starts afresh: an entry
+    // without a rate is the first of its stretch.
+    const paused = !past.length || stream.running_ms - past.at(-1)[0] > 4000;
+    const since = past[Math.max(past.findLastIndex(entry => entry[2] == null), past.length - 3, 0)];
+    const rate = paused ? null : (stream.sent_bytes - since[1]) * 8 / (stream.running_ms - since[0]);
+    past.push([stream.running_ms, stream.sent_bytes, rate, stream.waiting_ms]);
+    history.set(stream.sink, past.filter(entry => stream.running_ms - entry[0] <= 60000));
   }
+  renderExpert();
+}
+/** The values of one stream in the order the sound takes: [stage, [[name, value, alarming]]]. */
+function valuesOf(stream) {
+  const sonos = stream.way === "sonos", past = history.get(stream.sink) || [];
+  const rate = past.length ? past.at(-1)[2] : null;
+  const net = live.networks.find(network => network.address === stream.local);
+  const v = (key, value, alarm) => value != null && [t("x." + key), value, !!alarm];
+  const way = [
+    v("rate", rate == null ? "…" : number(rate, 0) + " kbit/s", rate != null && rate < stream.nominal_kbps * 0.9 && past.length > 5), v("nominal", number(stream.nominal_kbps, 0) + " kbit/s"),
+    v("sent", megabytes(stream.sent_bytes)),
+    v("waiting", millis(stream.waiting_ms), stream.waiting_ms > 500), v("most", millis(stream.waiting_most_ms)),
+    sonos ? v("stalls", String(stream.stalls), stream.stalls) : v("dropped", millis(stream.dropped_ms), stream.dropped_ms > 1000),
+    !sonos && stream.blocked_ms > 0 && v("blocked", millis(stream.blocked_ms), true),
+    sonos && v("connections", t("x.connectionsOf", { open: stream.open, all: stream.connections }), stream.open === 0),
+    v("path", net ? t(net.wireless ? "x.wifi" : "x.cable") + " (" + net.interface + ")" : null),
+    v("from", stream.local), v("to", sonos ? stream.speaker : stream.server),
+  ];
+  const end = sonos ? [
+    v("delay", "≈ " + millis(stream.delay_ms)), v("reserve", "≈ " + millis(stream.reserve_ms), stream.reserve_ms < 20),
+    v("skipped", t("x.skippedOf", { done: number(stream.skipped_ms, 0), wanted: number(stream.trim_ms, 0) })), v("skipFrom", t("x.trim." + stream.trim_source)),
+    stream.fallback && v("fallback", t("x.yes"), true),
+  ] : [
+    v("delay", "≈ " + millis(stream.delay_ms)), v("state", t("x.state." + stream.state)),
+    v("trip", stream.round_trip_us == null ? null : number(stream.round_trip_us / 1000, 1) + " ms"), v("starts", t("x.times", { count: stream.starts })),
+  ];
+  return [
+    ["pc", [v("format", stream.encoding), v("block", millis(stream.block_ms)), v("running", clock(stream.running_ms)), v("missing", millis(stream.missing_ms), stream.missing_ms >= 50)]],
+    ["way", way], [sonos ? "speaker" : "player", end],
+  ].map(([stage, values]) => [stage, values.filter(Boolean)]);
+}
+function renderExpert() {
+  update($("expert"),
+    h("div", { class: "lid" }, h("button", { class: "btn quiet fold", type: "button", "aria-expanded": expert ? "true" : "false", "aria-controls": "expert-values",
+      onclick: () => { expert = !expert; localStorage.setItem("klinke.expert", expert ? "on" : "off"); history.clear(); live = null; renderExpert(); readLive(); } }, t("expert.title"))),
+    h("div", { class: "expert", id: "expert-values", hidden: !expert }, live && live.streams.length ? live.streams.map(streamValues) : h("p", {}, t(live ? "expert.none" : "expert.wait"))));
+  for (const canvas of document.querySelectorAll("#expert canvas")) draw(canvas);
+}
+function streamValues(stream) {
+  const item = [...roomItems(), ...playerItems()].find(item => item.sink === stream.sink);
+  const name = item ? fullName(item) : stream.sink, stages = valuesOf(stream);
+  const text = () => [name, ...stages.flatMap(([stage, values]) => ["", t("expert." + stage), ...values.map(([key, value]) => key + ": " + value)])].join("\n");
+  const graph = kind => h("canvas", { "data-key": kind + ":" + stream.sink, "data-sink": stream.sink, "data-kind": kind, "aria-hidden": "true" });
+  return h("div", { class: "stream", "data-key": stream.sink }, (live.streams.length > 1 || !item || !item.is_default) && h("h2", {}, name),
+    h("div", { class: "stages" }, stages.map(([stage, values]) => h("div", {}, h("h3", {}, t("expert." + stage)),
+      stage === "way" && [graph("rate"), h("small", {}, t("expert.graph"))],
+      h("dl", {}, values.map(([key, value, alarm]) => h("div", {}, h("dt", {}, key), h("dd", { class: alarm ? "alert" : "" }, value))))))),
+    h("p", { class: "fine" }, t(stream.way === "sonos" ? "expert.fine" : "expert.fine.ma"), h("button", { class: "btn quiet", type: "button", onclick: () => copy(text()) }, t("expert.copy"))));
+}
+/** The last minute: the data rate as a line, what waits in this PC as a wash
+    that rises when the network is too slow. */
+function draw(canvas) {
+  const past = history.get(canvas.dataset.sink) || [], stream = live && live.streams.find(stream => stream.sink === canvas.dataset.sink);
+  if (!stream) return;
+  const scale = devicePixelRatio || 1, width = canvas.clientWidth, height = canvas.clientHeight, pen = canvas.getContext("2d");
+  if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) { canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale); }
+  const colour = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  pen.setTransform(scale, 0, 0, scale, 0, 0); pen.clearRect(0, 0, width, height);
+  const x = index => width - (past.at(-1)[0] - past[index][0]) * width / 60000;
+  const top = Math.max(stream.nominal_kbps * 1.5, ...past.map(entry => entry[2] || 0)), y = rate => height - 2 - rate / top * (height - 5);
+  pen.fillStyle = colour("--amber");
+  past.forEach((entry, index) => { const tall = Math.min(entry[3] / 1000, 1) * height; pen.fillRect(x(index) - 1.5, height - tall, 3, tall); });
+  pen.strokeStyle = colour("--rule"); pen.setLineDash([4, 4]); pen.beginPath(); pen.moveTo(0, y(stream.nominal_kbps)); pen.lineTo(width, y(stream.nominal_kbps)); pen.stroke();
+  pen.setLineDash([]); pen.strokeStyle = colour("--lime-ink"); pen.lineWidth = 1.75; pen.beginPath();
+  past.forEach((entry, index) => {
+    if (entry[2] == null) return;
+    if (index && past[index - 1][2] != null) pen.lineTo(x(index), y(entry[2])); else pen.moveTo(x(index), y(entry[2]));
+  });
+  pen.stroke();
+}
+setInterval(readLive, 1000);
+
+// ---------------------------------------------------------------- polling
+let asked = 0, answered = 0;
+async function refresh() {
+  const turn = ++asked;
+  const latest = await api("GET", "/api/state").catch(() => null);
+  if (turn < answered) return;   // a later one was faster
+  answered = turn;
+  online = !!latest;
+  if (latest) state = latest;
   $("offline").hidden = online;
-  if (!online || !state) return;
-  if (!document.querySelector("#patch input[type=range]:active")) renderRooms();
+  if (!state) return;
+  renderRooms();
   renderCalibration();
 }
 setInterval(() => { if (!document.hidden) refresh(); }, 1500);
@@ -965,7 +1309,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 // ---------------------------------------------------------------- settings
 let settingsLoaded = null;   // the configuration as last read
-let dirty = false;
+let draft = null;            // the same with what the form has changed, also in fields it does not show now
+let dirty = false, edits = 0;
+let configAsked = 0, configKnown = 0;   // which request the known settings are from
 const KBPS_MP3 = [96, 112, 128, 160, 192, 224, 256, 320];
 const KBPS_AAC = [64, 96, 128, 160, 192, 224, 256, 320];
 const getPath = (object, path) => path.split(".").reduce((node, key) => (node == null ? undefined : node[key]), object);
@@ -980,7 +1326,27 @@ function schema() {
   const devices = (system && system.devices) || [];
   const addresses = (system && system.addresses) || [];
   const rooms = state ? state.snapshot.rooms.map(room => room.name) : [];
-  return [
+  return {
+   usual: [
+    { id: "volume", fields: [
+      { path: "volume.sync", kind: "switch", hint: true },
+      { path: "volume.max", kind: "range", min: 1, max: 100, hint: true },
+    ]},
+    { id: "delay", fields: [
+      { path: "latency.mode", kind: "choice", options: ["low", "balanced", "stable"] },
+      { path: "calibrate.auto", kind: "switch", hint: true, when: c => c.encoding.format === "wav" },
+    ]},
+    { id: "music", fields: [
+      { path: "music_assistant.address", kind: "text", hint: true },
+      { path: "music_assistant.token", kind: "secret", hint: true },
+    ]},
+    { id: "program", fields: [
+      { path: "autostart", kind: "autostart" },
+      { path: "desktop.notifications", kind: "switch", hint: true },
+      { path: "desktop.tray", kind: "switch", hint: true },
+    ]},
+   ],
+   advanced: [
     { id: "sound", fields: [
       { path: "encoding.format", kind: "choice", options: ["wav", "aac", "mp3"] },
       { path: "encoding.aac_bitrate", kind: "select", number: true, options: KBPS_AAC.map(v => [v, v + " " + t("u.kbps")]), when: c => c.encoding.format === "aac" },
@@ -988,37 +1354,22 @@ function schema() {
       { path: "encoding.sample_rate", kind: "select", number: true, options: [[48000, "48 kHz"], [44100, "44,1 kHz".replace(",", lang === "de" ? "," : ".")]], hint: true },
       { path: "encoding.fallback", kind: "switch", hint: true, when: c => c.encoding.format === "wav" },
     ]},
-    { id: "delay", fields: [
-      { path: "latency.mode", kind: "choice", options: ["low", "balanced", "stable"] },
-      { path: "latency.trim_ms", kind: "optional", unit: "u.ms", min: 0, max: 20000, step: 25, fallback: 200, hint: true },
-      { path: "calibrate.auto", kind: "switch", hint: true, when: c => c.encoding.format === "wav" },
+    { id: "buffer", fields: [
+      { path: "latency.trim_ms", kind: "optional", unit: "u.ms", min: 0, max: 20000, step: 1, fallback: 200, hint: true },
       { path: "latency.capture_block_ms", kind: "number", unit: "u.ms", min: 2, max: 100, hint: true },
       { path: "latency.silence_wait_seconds", kind: "number", unit: "u.s", min: 0, max: 30, hint: true },
     ]},
-    { id: "volume", fields: [
-      { path: "volume.sync", kind: "switch", hint: true },
-      { path: "volume.max", kind: "range", min: 1, max: 100, hint: true },
-    ]},
     { id: "outputs", fields: [
       { path: "outputs.name", kind: "text", hint: true },
+      { path: "music_assistant.name", kind: "text", hint: true },
       { path: "outputs.title", kind: "text", hint: true },
       { path: "outputs.idle_seconds", kind: "number", unit: "u.s", min: 1, max: 3600, hint: true },
       { path: "outputs.rescan_minutes", kind: "number", unit: "u.min", min: 0, max: 1440, hint: true },
     ]},
-    { id: "music", fields: [
-      { path: "music_assistant.address", kind: "text", hint: true },
-      { path: "music_assistant.token", kind: "secret", hint: true },
-      { path: "music_assistant.name", kind: "text", hint: true },
-      { path: "music_assistant.sendspin_port", kind: "number", min: 1, max: 65535, hint: true },
-    ]},
     { id: "network", fields: [
       { path: "network.port", kind: "number", min: 1, max: 65535, hint: true },
       { path: "network.address", kind: "select", options: [["auto", t("o.auto")], ...addresses.map(a => [a.address, a.address + " (" + a.interface + ")"])], hint: true },
-    ]},
-    { id: "program", fields: [
-      { path: "autostart", kind: "autostart" },
-      { path: "desktop.notifications", kind: "switch", hint: true },
-      { path: "desktop.tray", kind: "switch", hint: true },
+      { path: "music_assistant.sendspin_port", kind: "number", min: 1, max: 65535, hint: true },
       { path: "panel.port", kind: "number", min: 1, max: 65535, hint: true },
     ]},
     { id: "stream", fields: [
@@ -1026,20 +1377,21 @@ function schema() {
       { path: "stream.source", kind: "select", options: [["virtual", t("o.virtual")], ["default", t("o.default")],
           ...devices.map(d => [d.name, t(d.input ? "o.input" : "o.output", { name: d.description })])] },
     ]},
-  ];
+   ],
+  };
 }
 
 function control(field, config) {
   const value = getPath(config, field.path);
   const id = "f-" + field.path.replaceAll(".", "-");
-  const changed = () => { dirty = true; $("savebar").hidden = false; };
+  const changed = () => { dirty = true; edits += 1; $("savebar").hidden = false; };
   const label = t("f." + field.path);
   const hint = field.hint && h("p", { class: "hint" }, t("h." + field.path));
   if (field.kind === "choice") {
     return h("div", { class: "field" }, h("div", { class: "label", id: id + "-l" }, label),
       h("div", { class: "choices", role: "radiogroup", "aria-labelledby": id + "-l" }, field.options.map(option =>
         h("label", { class: "choice" },
-          h("input", { type: "radio", name: field.path, value: option, checked: value === option, onchange: () => { changed(); renderSettings(collect()); } }),
+          h("input", { type: "radio", id: id + "-" + option, name: field.path, value: option, checked: value === option, onchange: () => { changed(); renderSettings(collect()); } }),
           h("b", {}, t("c." + option), TEXT.en["c." + option + ".n"] && h("span", {}, t("c." + option + ".n"))),
           h("small", {}, t("c." + option + ".d"))))));
   }
@@ -1069,7 +1421,7 @@ function control(field, config) {
   }
   if (field.kind === "optional") {
     const on = value != null;
-    const input = h("input", { type: "number", id: id + "-n", min: field.min, max: field.max, step: field.step, value: on ? value : field.fallback, disabled: !on,
+    const input = h("input", { type: "number", required: true, id: id + "-n", min: field.min, max: field.max, step: field.step, value: on ? value : field.fallback, disabled: !on,
       "data-path": field.path, "data-kind": "optional-number", "aria-label": label, oninput: changed });
     return h("div", { class: "field" }, h("div", { class: "inline" },
       h("input", { type: "checkbox", class: "switch", id, role: "switch", checked: on, onchange: event => { input.disabled = !event.target.checked; changed(); } }),
@@ -1082,31 +1434,52 @@ function control(field, config) {
       "data-path": field.path, "data-kind": "secret", oninput: changed });
     return h("div", { class: "field" }, h("label", { for: id }, label), h("div", { class: "inline" }, input), hint);
   }
-  const input = h("input", { type: field.kind === "number" ? "number" : "text", id, min: field.min, max: field.max, value: value ?? "",
+  const input = h("input", { type: field.kind === "number" ? "number" : "text", required: field.kind === "number", id, min: field.min, max: field.max, value: value ?? "",
     "data-path": field.path, "data-kind": field.kind === "number" ? "number" : "text", oninput: changed });
   return h("div", { class: "field" }, h("label", { for: id }, label), h("div", { class: "inline" }, input, field.unit && h("span", {}, t(field.unit))), hint);
 }
 
 function renderSettings(config) {
   if (!config) return;
+  draft = config;
   const form = $("settings");
   const focusId = document.activeElement && form.contains(document.activeElement) ? document.activeElement.id : null;
-  put(form, ...schema().map(group => h("div", { class: "group" },
+  const { usual, advanced } = schema();
+  const part = group => h("div", { class: "group" },
     h("header", {}, h("h2", {}, t("g." + group.id)), h("p", {}, t("g." + group.id + ".p"))),
-    h("div", {}, group.fields.filter(field => !field.when || field.when(config)).map(field => control(field, config))))));
+    h("div", {}, group.id === "music" && h("div", { class: "standing", id: "music-standing" }),
+      group.fields.filter(field => !field.when || field.when(config)).map(field => control(field, config))));
+  put(form, usual.map(part), h("details", { class: "advanced", id: "advanced", open: open.has("advanced"), ontoggle: event => { event.target.open ? open.add("advanced") : open.delete("advanced"); } },
+    h("summary", {}, t("g.advanced"), h("small", {}, t("g.advanced.p"))), advanced.map(part)));
+  if (state) renderMusicStatus();
   if (focusId && $(focusId)) $(focusId).focus();
 }
 
-/** The configuration as the form shows it, on top of what was loaded. */
+/** How the connection to Music Assistant is, next to its settings. */
+function renderMusicStatus() {
+  const music = state.snapshot.music_assistant, node = $("music-standing");
+  if (!node) return;
+  update(node, !online ? h("span", { class: "state bad" }, t("is.offline")) : music && (music.problem ? h("span", { class: "state bad" }, musicProblem(music.problem))
+    : music.connected ? h("span", { class: "state live" }, t("ma.fine", { count: music.players.length })) : h("span", { class: "state wait" }, t("ma.connecting"))));
+}
+/** Goes to a setting. */
+function goTo(id) {
+  showTab("settings");
+  const field = $(id), folded = field && field.closest("details");
+  if (folded) folded.open = true;
+  if (field) { field.scrollIntoView({ block: "center" }); field.focus(); }
+}
+
+/** The configuration as the form shows it, on top of the draft. */
 function collect() {
-  const config = structuredClone(settingsLoaded);
+  const config = structuredClone(draft);
   for (const radio of $("settings").querySelectorAll("input[type=radio]:checked")) setPath(config, radio.name, radio.value);
   for (const input of $("settings").querySelectorAll("[data-path]")) {
     const kind = input.dataset.kind;
     let value;
     if (kind === "bool") value = input.checked;
-    else if (kind === "number") value = Number(input.value);
-    else if (kind === "optional-number") value = input.disabled ? undefined : Number(input.value);
+    else if (kind === "number") value = input.value === "" ? "" : Number(input.value);   // "" is refused on saving
+    else if (kind === "optional-number") value = input.disabled ? undefined : input.value === "" ? "" : Number(input.value);
     else if (kind === "optional-text") value = input.value === "" ? undefined : input.value;
     else if (kind === "secret") value = input.value.trim() || (getPath(settingsLoaded, input.dataset.path) ? TOKEN_KEPT : "");
     else value = input.value;
@@ -1116,17 +1489,22 @@ function collect() {
 }
 
 async function loadSettings(force) {
-  if (dirty && !force) return;
+  const before = edits, turn = ++configAsked;
   const answer = await attempt(() => api("GET", "/api/config"));
-  if (!answer) return;
+  if (!answer || turn < configKnown) return;
+  configKnown = turn;
   settingsLoaded = answer.config;
-  put($("settings-error"), ...(answer.error ? [h("div", { class: "notice bad" }, h("p", {}, answer.error))] : []));
+  put($("settings-error"), answer.error && h("div", { class: "notice bad" }, h("p", {}, t("err.file")), h("details", { class: "tech" }, h("summary", {}, t("why.tech")), h("code", {}, answer.error))));
+  if (edits !== before || (dirty && !force)) return;   // what was typed meanwhile stays
   dirty = false; $("savebar").hidden = true;
   renderSettings(settingsLoaded);
 }
 
-$("save").addEventListener("click", () => attempt(async () => {
-  const wanted = collect();
+$("save").addEventListener("click", async () => { $("save").disabled = true; await attempt(save); $("save").disabled = false; });
+async function save() {
+  const wrong = [...$("settings").querySelectorAll("input")].find(input => !input.checkValidity());
+  if (wrong) { goTo(wrong.id); wrong.reportValidity(); toast(t("err.field"), true); return; }
+  const wanted = collect(), before = edits;
   // The rooms' own settings are changed on the Rooms page; take the latest.
   const current = (await api("GET", "/api/config")).config;
   wanted.rooms = current.rooms;
@@ -1134,33 +1512,48 @@ $("save").addEventListener("click", () => attempt(async () => {
   if (!wanted.music_assistant.address.trim()) wanted.music_assistant.token = "";
   if (current.calibrate) wanted.calibrate = { ...current.calibrate, auto: wanted.calibrate.auto };
   const answer = await api("PUT", "/api/config", wanted);
-  dirty = false; $("savebar").hidden = true; settingsLoaded = wanted;
+  settingsLoaded = wanted; configKnown = ++configAsked;   // what was asked for earlier is outdated
+  if (edits === before) { dirty = false; $("savebar").hidden = true; }
   if (answer.panel_off) { toast(t("settings.panelOff")); return; }
   if (answer.panel_url) { toast(t("settings.moved")); setTimeout(() => { location.href = answer.panel_url; }, 2500); return; }
   toast(t("settings.saved"));
-  await loadSettings(true);   // a token just typed in does not stay on the page
+  await loadSettings(false);   // a token just typed in does not stay on the page
   await refresh();
-}));
+}
 $("discard").addEventListener("click", () => loadSettings(true));
 
 // ---------------------------------------------------------------- help
-$("run-checks").addEventListener("click", () => attempt(async () => {
-  const list = $("checks");
-  list.hidden = false; put(list, h("li", { class: "warning" }, t("help.checking")));
-  const answer = await api("GET", "/api/doctor");
+let checked = null, checking = false;      // the last answer of the check
+$("run-checks").onclick = () => attempt(async () => {
+  checked = null; checking = true; renderChecks();
+  try { checked = await api("GET", "/api/doctor"); } finally { checking = false; renderChecks(); }
+});
+function renderChecks() {
+  const list = $("checks"), answer = checked;
+  $("run-checks").disabled = checking;
+  if (!answer) { put(list, checking && h("p", { class: "working" }, t("help.checking"))); return; }
   // The service words its findings in English; other languages are worded here.
   const worded = (key, fallback, args) => (TEXT[lang] && key in TEXT[lang] ? t(key, args) : fallback);
-  put(list, ...answer.checks.map(check => h("li", { class: check.level },
-    h("div", {}, worded("check." + check.code, check.summary, check.args)),
-    check.fix && h("p", { class: "fix" }, worded("check." + check.code + ".fix", check.fix, check.args)))));
-}));
-$("rescan").addEventListener("click", rescan);
+  const finding = check => h("li", { class: check.level },
+    h("div", {}, check.level !== "ok" && h("b", {}, t("level." + check.level) + ":"), worded("check." + check.code, check.summary, check.args)),
+    check.fix && h("p", { class: "fix" }, worded("check." + check.code + ".fix", check.fix, check.args)));
+  const of = level => answer.checks.filter(check => check.level === level).map(finding);
+  const [problems, warnings, fine] = ["problem", "warning", "ok"].map(of);
+  put(list, problems.length + warnings.length ? h("ul", { class: "checks" }, problems, warnings) : h("p", { class: "state live" }, t("help.allFine")),
+    fine.length > 0 && h("details", {}, h("summary", {}, t("help.fine", { count: fine.length })), h("ul", { class: "checks" }, fine)));
+}
+function renderAsks() {
+  const ask = (key, label, action) => h("details", {}, h("summary", {}, t("ask." + key)), h("p", {}, t("ask." + key + ".p")),
+    label && h("button", { class: "btn", type: "button", onclick: action }, t(label)));
+  update($("asks"), ask("silent"), ask("missing", "help.rescan", rescan), ask("late"), ask("drops", "ask.settings.go", () => showTab("settings")),
+    ask("how", "ask.how.go", () => showTab("rooms")));
+}
 $("load-log").addEventListener("click", () => attempt(async () => {
   const answer = await api("GET", "/api/logs");
   const log = $("log"); log.hidden = false; log.textContent = answer.lines.join("\n") || "–"; log.scrollTop = log.scrollHeight;
   $("copy-log").hidden = false;
 }));
-$("copy-log").addEventListener("click", () => attempt(async () => { await navigator.clipboard.writeText($("log").textContent); toast(t("help.copied")); }));
+$("copy-log").onclick = () => copy($("log").textContent);
 $("restart").addEventListener("click", () => attempt(async () => { await api("POST", "/api/restart", {}); toast(t("help.restarting")); }));
 $("quit").addEventListener("click", () => { if (confirm(t("help.quitConfirm"))) attempt(async () => { await api("POST", "/api/quit", {}); toast(t("help.quitting")); }); });
 function renderFacts() {
@@ -1179,7 +1572,9 @@ async function openCalibration(room) {
   if (!$("calibration").open) $("calibration").showModal();
 }
 function closeCalibration() { calRoom = null; calStarted = false; $("calibration").close(); }
-$("calibration").addEventListener("cancel", event => { if (state.calibration && state.calibration.running) event.preventDefault(); else closeCalibration(); });
+// Closing does not stop a measurement; the room's row says that it runs, and
+// "Measure" there opens this again.
+$("calibration").addEventListener("cancel", closeCalibration);
 
 function renderCalibration(force) {
   if (!calRoom) return;
@@ -1190,7 +1585,10 @@ function renderCalibration(force) {
   const mine = run && calStarted;
   const title = h("h2", { id: "cal-title" }, t("cal.title", { room: mine ? run.room : calRoom }));
   if (!mine) {
-    if (!force) return;   // the form is being filled in; leave it alone
+    if (!force) {   // the form is being filled in; leave it alone
+      if ($("cal-start")) { $("cal-start").disabled = !online; $("cal-offline").hidden = online; }
+      return;
+    }
     const format = state.format;
     const mics = (system && system.microphones) || [];
     const remembered = settingsLoaded && settingsLoaded.calibrate && settingsLoaded.calibrate.mic;
@@ -1211,9 +1609,10 @@ function renderCalibration(force) {
     if (!blocked) explain();
     put(body, title, blocked ? h("div", { class: "result bad" }, blocked) : about,
       !blocked && h("div", { class: "field" }, h("label", { for: "cal-mic" }, t(silent ? "cal.with" : "cal.mic")), select),
+      h("div", { role: "status" }, h("div", { class: "result bad", id: "cal-offline", hidden: online }, t("offline"))),
       h("div", { class: "foot" },
         h("button", { class: "btn", type: "button", onclick: closeCalibration }, t("cal.close")),
-        !blocked && h("button", { class: "btn go", type: "button", onclick: () => attempt(async () => {
+        !blocked && h("button", { class: "btn go", id: "cal-start", type: "button", disabled: !online, onclick: () => attempt(async () => {
           await api("POST", "/api/calibrate", { room: calRoom, mic: select.value }); calStarted = true; await refresh(); }) }, t("cal.start"))));
     return;
   }
@@ -1228,7 +1627,9 @@ function renderCalibration(force) {
   let outcome = null, foot;
   if (run.running) {
     outcome = h("div", { class: "working" }, silent ? t(run.trials.length ? "cal.runningSilent" : "cal.firstSilent") : run.trials.length ? t("cal.running", { mic: run.microphone }) : t("cal.first"));
-    foot = [h("button", { class: "btn", type: "button", onclick: () => attempt(() => api("POST", "/api/calibrate/cancel", {})) }, t("cal.cancel"))];
+    if (!online) outcome = h("div", { class: "result bad" }, t("offline"));
+    foot = [h("button", { class: "btn quiet", type: "button", onclick: closeCalibration }, t("cal.close")),
+            h("button", { class: "btn", type: "button", disabled: !online, onclick: () => attempt(() => api("POST", "/api/calibrate/cancel", {})) }, t("cal.cancel"))];
   } else {
     if (run.outcome && !run.outcome.saved_ms) {
       outcome = h("div", { class: "result" }, h("b", {}, t("cal.doneNone", { room: run.room })), t("cal.doneNoneText", { delay: run.outcome.delay_ms }));
@@ -1247,27 +1648,29 @@ function renderCalibration(force) {
     foot = [h("button", { class: "btn", type: "button", onclick: () => { calStarted = calShown = false; renderCalibration(true); } }, t("cal.again")),
             h("button", { class: "btn go", type: "button", onclick: closeCalibration }, t("cal.close"))];
   }
-  put(body, title, run.trials.length ? trials : null, outcome, h("div", { class: "foot" }, foot));
+  update(body, title, run.trials.length ? trials : null, h("div", { role: "status", "data-key": "outcome" }, outcome), h("div", { class: "foot", "data-key": "foot" }, foot));
+  if ($("calibration").open && !$("calibration").contains(document.activeElement)) body.querySelector(".foot button").focus();
 }
 
 // ---------------------------------------------------------------- frame
 function showTab(name) {
   for (const tab of ["rooms", "settings", "help"]) {
-    $("tab-" + tab).setAttribute("aria-selected", tab === name ? "true" : "false");
+    if (tab === name) $("tab-" + tab).setAttribute("aria-current", "page"); else $("tab-" + tab).removeAttribute("aria-current");
     $("page-" + tab).hidden = tab !== name;
   }
   $("savebar").hidden = !(dirty && name === "settings");
   if (name === "settings") loadSettings(false);
-  history.replaceState(null, "", "#" + name);
+  if (name === "rooms") readLive();
+  window.history.replaceState(null, "", "#" + name);
 }
-for (const tab of ["rooms", "settings", "help"]) $("tab-" + tab).addEventListener("click", () => showTab(tab));
+for (const tab of ["rooms", "settings", "help"]) $("tab-" + tab).onclick = event => { event.preventDefault(); showTab(tab); };
 function applyLanguage() {
   document.documentElement.lang = lang;
   for (const node of document.querySelectorAll("[data-t]")) node.textContent = t(node.dataset.t);
   $("lang").textContent = t("lang.other");
-  if (state) renderRooms();
-  if (settingsLoaded) renderSettings(dirty ? collect() : settingsLoaded);
-  renderFacts(); renderCalibration(true);
+  if (state) { renderRooms(); renderExpert(); }
+  if (draft) renderSettings(dirty ? collect() : settingsLoaded);
+  renderFacts(); renderAsks(); renderChecks(); renderCalibration(true);
 }
 $("lang").addEventListener("click", () => { lang = lang === "de" ? "en" : "de"; localStorage.setItem("klinke.lang", lang); applyLanguage(); });
 
@@ -1278,7 +1681,7 @@ $("lang").addEventListener("click", () => { lang = lang === "de" ? "en" : "de"; 
   system = await attempt(() => api("GET", "/api/system"));
   renderFacts();
   await loadSettings(true);
-  if (state) renderRooms();
+  if (state) { renderRooms(); renderExpert(); }
   showTab(["rooms", "settings", "help"].includes(wanted) ? wanted : "rooms");
 })();
 </script>
