@@ -534,7 +534,7 @@ including ffmpeg and pactl, and `nix build` builds the package. The control pane
 window is a separate program in `window/`; `nix develop .#window` has the GTK
 and WebKit it needs.
 
-A release is a tag: `git tag v0.2.0 && git push --tags` builds the static
+A release is a tag: `git tag v0.3.0 && git push --tags` builds the static
 programs, the packages and the installer and publishes them (see
 `.github/workflows/release.yml`).
 
