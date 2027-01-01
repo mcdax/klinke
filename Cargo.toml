@@ -21,7 +21,7 @@ clap = { version = "4.6.7", features = ["derive"] }
 ctrlc = { version = "3.5.2", features = ["termination"] }
 data-encoding = "2.11.1"
 env_logger = "0.11.11"
-if-addrs = "0.15.0"
+if-addrs = "0.16.0"
 # The tray icon.
 ksni = { version = "0.4.0", default-features = false, features = ["blocking", "tokio"] }
 log = "0.4.35"
